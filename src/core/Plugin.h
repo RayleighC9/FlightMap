@@ -1,0 +1,144 @@
+/*
+ *   FlightMap - X-Plane 12 Standalone Electronic Flight Bag
+ *   Copyright (C) 2024-2026 FlightMap Contributors
+ *
+ *   This program is free software: you can redistribute it and/or modify
+ *   it under the terms of the GNU General Public License as published by
+ *   the Free Software Foundation, either version 3 of the License, or
+ *   (at your option) any later version.
+ *
+ *   This program is distributed in the hope that it will be useful,
+ *   but WITHOUT ANY WARRANTY; without even the implied warranty of
+ *   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ *   GNU General Public License for more details.
+ *
+ *   You should have received a copy of the GNU General Public License
+ *   along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+#pragma once
+
+#ifdef _MSC_VER
+#pragma warning(disable: 4819)
+#endif
+
+#include <string>
+#include <vector>
+#include <memory>
+#include <fstream>
+#include <chrono>
+#include <mutex>
+#include <condition_variable>
+
+// XPLM type forward declarations for stub builds
+#if defined(BUILD_XPLM_PLUGIN) || defined(NAVDATA_STATIC_LIB)
+// Using standard types when XPLM or static lib
+#endif
+
+namespace flightmap {
+
+class MapBrowser;
+class HttpServer;
+class JsBridge;
+
+/**
+ * Plugin core manager.
+ * Manages plugin lifecycle, global state, and module coordination.
+ */
+class Plugin {
+public:
+    Plugin();
+    ~Plugin();
+
+    // Lifecycle (called by XPluginStart/Stop/Enable/Disable)
+    bool start(const char* pluginPath);
+    void stop();
+    bool enable();
+    void disable();
+
+    // Path accessors
+    const std::string& pluginPath() const { return pluginPath_; }
+    const std::string& xplanePath() const { return xplanePath_; }
+    const std::string& customDataPath() const { return customDataPath_; }
+
+    // Singleton
+    static Plugin* instance() { return instance_; }
+
+    // Aircraft position (updated every frame, read by HTTP /api/aircraft)
+    double acLat_ = 0, acLon_ = 0, acHeading_ = 0;
+    float acSpeed_ = 0, acAlt_ = 0;
+    double simLocalTimeSec_ = 0;
+
+    // Wind at a location (waits for the main-thread flight loop to query X-Plane weather)
+    struct WindInfo {
+        double windDirDeg = 0.0;   // direction the wind comes from (true)
+        double windSpeedKt = 0.0;
+        bool valid = false;
+    };
+    WindInfo getWeatherAt(double lat, double lon);
+
+    // Per-frame update
+    void update();
+
+    // Menu callback
+    void toggleMapWindow();
+
+    // Menu ID
+    void* menuId() const { return menuId_; }
+
+    // HTTP server port setting (persisted in plugin root)
+    int httpPort() const { return httpPort_; }
+    bool saveHttpPort(int port);
+    void restartHttpServer();
+
+    std::string historyFilePath() const { return historyDir_ + "/flyhistory.txt"; }
+
+private:
+    static Plugin* instance_;
+
+    std::string pluginPath_;
+    std::string xplanePath_;
+    std::string customDataPath_;
+    std::string fmsOutputPath_;
+
+    bool enabled_ = false;
+
+    void resolvePaths();
+
+    // Map browser window
+    std::unique_ptr<MapBrowser> mapBrowser_;
+
+    // HTTP server for JS bridge (always-on while plugin is enabled)
+    std::unique_ptr<HttpServer> httpServer_;
+
+    // JS bridge (shared between HTTP server and CEF message router)
+    std::unique_ptr<JsBridge> jsBridge_;
+
+    // X-Plane menu
+    void* menuId_ = nullptr;
+    int menuItemIdx_ = -1;
+
+    // Web root path for embedded web server
+    std::string webRootPath_;
+    int httpPort_ = 15000;
+
+    // Flight position history log (plugin_dir/../flyhistory/flyhistory.txt)
+    std::string historyDir_;
+    std::ofstream historyFile_;
+    std::chrono::steady_clock::time_point lastHistoryWrite_{};
+    void writeHistoryPoint();
+
+    // Weather request hand-off between HTTP thread and main-thread flight loop
+    void processWeatherRequest();
+    std::mutex weatherMutex_;
+    std::condition_variable weatherCv_;
+    bool weatherPending_ = false;
+    bool weatherDone_ = false;
+    bool weatherResValid_ = false;
+    double weatherReqLat_ = 0.0;
+    double weatherReqLon_ = 0.0;
+    double weatherResDir_ = 0.0;
+    double weatherResSpdKt_ = 0.0;
+};
+
+} // namespace flightmap

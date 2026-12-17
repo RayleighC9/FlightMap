@@ -1,0 +1,19 @@
+# Compiled release archive (upload to GitHub Releases instead)
+FlightMap.rar
+*.rar
+
+# Build output
+build/
+build_vs/
+FlightMap/
+out/
+.vs/
+
+# IDE / editor
+.vscode/
+.idea/
+CMakeUserPresets.json
+*.user
+
+# Logs
+*.log

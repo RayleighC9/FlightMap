@@ -1,0 +1,310 @@
+#!/usr/bin/env node
+// Generate offline GeoJSON overlays (airports / runways / cities) from X-Plane apt.dat.
+// apt.dat is located relative to the plugin install:
+//   <X-Plane 12>/Resources/plugins/FlightMap/tools -> <X-Plane 12>/Global Scenery/...
+// or via XPLANE_PATH env / explicit argument.
+// Usage: node tools/generate_aviation_geojson.js [path/to/apt.dat]
+'use strict';
+
+const fs = require('fs');
+const path = require('path');
+const readline = require('readline');
+
+function writeProgress(status, done, total, message) {
+    const f = process.env.FM_PROGRESS_FILE;
+    if (!f) return;
+    try {
+        fs.writeFileSync(f, JSON.stringify({ status, done, total, message: message || '' }));
+    } catch (e) {}
+}
+
+writeProgress('running', 5, 100, 'Reading apt.dat...');
+
+function findAptDat() {
+    const rel = path.join('Global Scenery', 'Global Airports', 'Earth nav data', 'apt.dat');
+    const candidates = [];
+    if (process.env.XPLANE_PATH) candidates.push(path.join(process.env.XPLANE_PATH, rel));
+    let dir = __dirname;
+    for (let i = 0; i < 8; i++) {
+        const parent = path.dirname(dir);
+        if (!parent || parent === dir) break;
+        dir = parent;
+        candidates.push(path.join(dir, rel));
+    }
+    for (const c of candidates) {
+        try { if (fs.existsSync(c)) return c; } catch (e) {}
+    }
+    return '';
+}
+
+const aptPath = process.argv[2] || findAptDat();
+const outDir = path.join(__dirname, '..', 'res', 'webmap', 'assets', 'geojson');
+
+// Keep global coverage (plugin may be used outside Asia)
+const BBOX = { lonMin: -180, lonMax: 180, latMin: -90, latMax: 90 };
+function inBox(lon, lat) {
+    return lon >= BBOX.lonMin && lon <= BBOX.lonMax && lat >= BBOX.latMin && lat <= BBOX.latMax;
+}
+
+fs.mkdirSync(outDir, { recursive: true });
+
+if (!aptPath || !fs.existsSync(aptPath)) {
+    console.error('apt.dat not found. Pass its path as argument or set XPLANE_PATH.');
+    process.exit(1);
+}
+
+const airports = [];
+const runways = [];
+const airportLayout = [];
+const airportTaxiways = [];
+const runwayLabels = [];
+const taxiwayLabels = [];
+const gateLabels = [];
+let cur = null;
+let block = null;
+
+function validCoord(lat, lon) {
+    return isFinite(lat) && isFinite(lon) &&
+        lat >= -90 && lat <= 90 && lon >= -180 && lon <= 180 &&
+        (Math.abs(lat) > 0.001 || Math.abs(lon) > 0.001);
+}
+
+function roundCoord(lon, lat) {
+    return [Math.round(lon * 1e5) / 1e5, Math.round(lat * 1e5) / 1e5];
+}
+
+function flushBlock() {
+    if (!block || !cur) { block = null; return; }
+    const b = block;
+    block = null;
+    if (!b.points || b.points.length < 2) return;
+    const firstInBox = b.points.some(p => inBox(p[0], p[1]));
+    if (!cur.include && firstInBox) cur.include = true;
+    if (!cur.include) return;
+
+    if (b.kind === 'pavement') {
+        if (b.points.length < 3) return;
+        const ring = b.points.slice();
+        const f = ring[0], l = ring[ring.length - 1];
+        if (f[0] !== l[0] || f[1] !== l[1]) ring.push(f);
+        if (ring.length < 4) return;
+        airportLayout.push({
+            type: 'Feature',
+            properties: { icao: cur.icao, kind: 'pavement' },
+            geometry: { type: 'Polygon', coordinates: [ring] }
+        });
+    } else {
+        airportLayout.push({
+            type: 'Feature',
+            properties: { icao: cur.icao, kind: 'line' },
+            geometry: { type: 'LineString', coordinates: b.points }
+        });
+    }
+}
+
+const rl = readline.createInterface({
+    input: fs.createReadStream(aptPath),
+    crlfDelay: Infinity
+});
+
+rl.on('line', (rawLine) => {
+    const line = rawLine.trimStart();
+    if (/^(1|16|17)\s/.test(line)) {
+        flushBlock();
+        cur = null;
+        if (line.startsWith('1 ')) {
+            // Airport header: 1 elevation has_atc deprecated ICAO Name...
+            const m = line.match(/^1\s+(-?\d+)\s+\d+\s+\d+\s+(\S+)\s*(.*)$/);
+            if (m) {
+                const icao = m[2].toUpperCase();
+                const name = m[3].trim();
+                if (/^[A-Z0-9]{4}$/.test(icao) && icao !== 'XXXX') {
+                    cur = { icao, name, city: '', lat: null, lon: null, runways: [], include: false };
+                    airports.push(cur);
+                }
+            }
+        }
+        return;
+    }
+    if (cur && line.startsWith('1302 ')) {
+        const m = line.match(/^1302\s+(\S+)\s+(.*)$/);
+        if (m) {
+            if (m[1] === 'datum_lat') cur.lat = parseFloat(m[2]);
+            else if (m[1] === 'datum_lon') cur.lon = parseFloat(m[2]);
+            else if (m[1] === 'city') cur.city = m[2].trim();
+            if (validCoord(cur.lat, cur.lon) && inBox(cur.lon, cur.lat)) cur.include = true;
+        }
+    } else if (cur && line.startsWith('100 ')) {
+        const t = line.trim().split(/\s+/);
+        if (t.length >= 20) {
+            // Runway row: ... end1(name lat lon + 6 fields) end2(name lat lon ...)
+            const r1 = t[8];
+            const lat1 = parseFloat(t[9]);
+            const lon1 = parseFloat(t[10]);
+            const r2 = t[17];
+            const lat2 = parseFloat(t[18]);
+            const lon2 = parseFloat(t[19]);
+            if (validCoord(lat1, lon1) && validCoord(lat2, lon2)) {
+                // Runway length must be sane (< 15 km) to catch malformed rows
+                const dLat = (lat2 - lat1) * 111.32;
+                const dLon = (lon2 - lon1) * 111.32 * Math.cos((lat1 + lat2) / 2 * Math.PI / 180);
+                const lenKm = Math.sqrt(dLat * dLat + dLon * dLon);
+                if (lenKm > 0.05 && lenKm < 15) {
+                    const width = parseFloat(t[1]) || 30;
+                    if (inBox(lon1, lat1) || inBox(lon2, lat2)) {
+                        cur.runways.push([lon1, lat1, lon2, lat2]);
+                        cur.include = true;
+                        runways.push({
+                            type: 'Feature',
+                            properties: { icao: cur.icao, rwy1: r1, rwy2: r2, width },
+                            geometry: { type: 'LineString', coordinates: [[lon1, lat1], [lon2, lat2]] }
+                        });
+                        if (r1) runwayLabels.push({
+                            type: 'Feature', properties: { icao: cur.icao, name: r1 },
+                            geometry: { type: 'Point', coordinates: roundCoord(lon1, lat1) }
+                        });
+                        if (r2) runwayLabels.push({
+                            type: 'Feature', properties: { icao: cur.icao, name: r2 },
+                            geometry: { type: 'Point', coordinates: roundCoord(lon2, lat2) }
+                        });
+                    }
+                }
+            }
+        }
+    } else if (cur && line.startsWith('1201 ')) {
+        const t = line.trim().split(/\s+/);
+        const lat = parseFloat(t[1]);
+        const lon = parseFloat(t[2]);
+        if (validCoord(lat, lon)) {
+            if (inBox(lon, lat)) cur.include = true;
+            if (cur.include) {
+                if (!cur.taxiNodes) cur.taxiNodes = {};
+                if (t[4] !== undefined) cur.taxiNodes[t[4]] = roundCoord(lon, lat);
+            }
+        }
+    } else if (cur && line.startsWith('1202 ')) {
+        const t = line.trim().split(/\s+/);
+        const fromId = t[1];
+        const toId = t[2];
+        const edgeType = t[4] || '';
+        const name = t.slice(5).join(' ').trim();
+        if (cur.include && cur.taxiNodes && edgeType.indexOf('taxiway') === 0) {
+            const a = cur.taxiNodes[fromId];
+            const b = cur.taxiNodes[toId];
+            if (a && b) {
+                airportTaxiways.push({
+                    type: 'Feature',
+                    properties: { icao: cur.icao, kind: 'taxiway', name: name },
+                    geometry: { type: 'LineString', coordinates: [a, b] }
+                });
+                if (name) {
+                    // Label every taxiway segment (between intersections), like X-Plane's built-in map
+                    const mx = Math.round((a[0] + b[0]) / 2 * 1e5) / 1e5;
+                    const my = Math.round((a[1] + b[1]) / 2 * 1e5) / 1e5;
+                    taxiwayLabels.push({
+                        type: 'Feature',
+                        properties: { icao: cur.icao, name: name },
+                        geometry: { type: 'Point', coordinates: [mx, my] }
+                    });
+                }
+            }
+        }
+    } else if (cur && line.startsWith('1300 ')) {
+        const t = line.trim().split(/\s+/);
+        const lat = parseFloat(t[1]);
+        const lon = parseFloat(t[2]);
+        const name = t.slice(6).join(' ').trim();
+        if (validCoord(lat, lon) && cur.include && name) {
+            gateLabels.push({
+                type: 'Feature',
+                properties: { icao: cur.icao, name: name },
+                geometry: { type: 'Point', coordinates: roundCoord(lon, lat) }
+            });
+        }
+    } else if (cur && /^(110|120|130)(\s|$)/.test(line)) {
+        flushBlock();
+        // Keep pavement polygons (110); 120/130 are paint/light strings and boundary (too dense)
+        block = line.startsWith('110') ? { kind: 'pavement', points: [] } : null;
+    } else if (cur && block) {
+        const t = line.trim().split(/\s+/);
+        const code = t[0];
+        if (code === '111' || code === '112' || code === '113' || code === '114' || code === '115' || code === '116') {
+            const lat = parseFloat(t[1]);
+            const lon = parseFloat(t[2]);
+            if (validCoord(lat, lon)) block.points.push(roundCoord(lon, lat));
+            if (code === '113' || code === '114' || code === '115' || code === '116') {
+                flushBlock();
+            }
+        }
+    }
+});
+
+rl.on('close', () => {
+    flushBlock();
+    const airportFeatures = [];
+    const cityFeatures = [];
+    const citySeen = new Set();
+
+    for (const a of airports) {
+        const validDatum = isFinite(a.lat) && isFinite(a.lon) &&
+            a.lat >= -90 && a.lat <= 90 && a.lon >= -180 && a.lon <= 180 &&
+            (Math.abs(a.lat) > 0.001 || Math.abs(a.lon) > 0.001);
+        if (!validDatum) {
+            a.lat = null;
+            a.lon = null;
+        }
+        if (a.lat === null || a.lon === null) {
+            if (a.runways.length > 0) {
+                let sx = 0, sy = 0;
+                for (const r of a.runways) { sx += r[0] + r[2]; sy += r[1] + r[3]; }
+                a.lon = sx / (a.runways.length * 2);
+                a.lat = sy / (a.runways.length * 2);
+            } else {
+                continue;
+            }
+        }
+        if (!inBox(a.lon, a.lat) && !a.include) continue;
+        airportFeatures.push({
+            type: 'Feature',
+            properties: { icao: a.icao, name: a.name, city: a.city },
+            geometry: { type: 'Point', coordinates: [a.lon, a.lat] }
+        });
+        if (a.city && !citySeen.has(a.city)) {
+            citySeen.add(a.city);
+            cityFeatures.push({
+                type: 'Feature',
+                properties: { name: a.city },
+                geometry: { type: 'Point', coordinates: [a.lon, a.lat] }
+            });
+        }
+    }
+
+    writeProgress('running', 50, 100, 'Writing airport GeoJSON...');
+    fs.writeFileSync(path.join(outDir, 'airports.geojson'),
+        JSON.stringify({ type: 'FeatureCollection', features: airportFeatures }));
+    fs.writeFileSync(path.join(outDir, 'runways.geojson'),
+        JSON.stringify({ type: 'FeatureCollection', features: runways }));
+    fs.writeFileSync(path.join(outDir, 'places.geojson'),
+        JSON.stringify({ type: 'FeatureCollection', features: cityFeatures }));
+    fs.writeFileSync(path.join(outDir, 'airport_layout.geojson'),
+        JSON.stringify({ type: 'FeatureCollection', features: airportLayout }));
+    fs.writeFileSync(path.join(outDir, 'airport_taxiways.geojson'),
+        JSON.stringify({ type: 'FeatureCollection', features: airportTaxiways }));
+    fs.writeFileSync(path.join(outDir, 'runway_labels.geojson'),
+        JSON.stringify({ type: 'FeatureCollection', features: runwayLabels }));
+    fs.writeFileSync(path.join(outDir, 'taxiway_labels.geojson'),
+        JSON.stringify({ type: 'FeatureCollection', features: taxiwayLabels }));
+    fs.writeFileSync(path.join(outDir, 'gate_labels.geojson'),
+        JSON.stringify({ type: 'FeatureCollection', features: gateLabels }));
+
+    writeProgress('running', 60, 100, 'Airport GeoJSON ready');
+
+    console.log('airports:', airportFeatures.length,
+        'runways:', runways.length,
+        'cities:', cityFeatures.length,
+        'layout features:', airportLayout.length,
+        'taxiways:', airportTaxiways.length,
+        'runway labels:', runwayLabels.length,
+        'taxiway labels:', taxiwayLabels.length,
+        'gates:', gateLabels.length);
+});

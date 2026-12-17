@@ -1,0 +1,3228 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>航路查询与FMS生成工具 | XP12 </title>
+    <script>
+    // === FlightMap Bridge Config ===
+    // Always use HTTP API. cefQuery is unreliable in X-Plane's shared CEF.
+    window._fmForceHttp = true;
+    window.cefQuery = undefined;
+    if (window.location.protocol === 'file:') {
+        window._fmApiBase = 'http://127.0.0.1:15000/api';
+    } else {
+        window._fmApiBase = window.location.origin + '/api';
+    }
+    console.log('[FlightMap] Pre-init: API_BASE=' + window._fmApiBase + ' forceHttp=' + window._fmForceHttp);
+
+    // Global error capture
+    window.onerror = function(msg, src, line, col, err) {
+        console.error('[FlightMap] JS ERROR:', msg, 'at', src, ':' + line);
+        return false;
+    };
+
+    // Auto-ping API immediately (no DOMContentLoaded wait needed)
+    console.log('[FlightMap] Pinging API at ' + window._fmApiBase + '/ping');
+    fetch(window._fmApiBase + '/ping')
+        .then(function(r) { return r.json(); })
+        .then(function(d) {
+            console.log('[FlightMap] Ping OK: cycle=' + (d.cycle || '?'));
+        })
+        .catch(function(e) {
+            console.error('[FlightMap] Ping FAILED: ' + e.message);
+        });
+    </script>
+    <link rel="stylesheet" href="lib/leaflet.css" />
+    <script src="lib/leaflet.js" async onerror="console.warn('[FlightMap] leaflet.js failed to load')"></script>
+    <script src="lib/Leaflet.VectorGrid.bundled.js" async onerror="console.warn('[FlightMap] vectorgrid failed to load')"></script>
+    <script src="js/navApi.js"></script>
+    <script>
+    // If leaflet fails to load from CDN, try local copy via HTTP server
+    (function(){
+        var s=document.querySelector('script[src="lib/leaflet.js"]');
+        s.onerror=function(){
+            console.warn('[FlightMap] leaflet load failed, map disabled');
+        };
+    })();
+    </script>
+    <style>
+        /* ========== 全局基础 - 深色座舱主题 ========== */
+        * { margin:0; padding:0; box-sizing:border-box; font-family: -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif; }
+        :root {
+            --bg-deep: #070a0d;
+            --bg-panel: rgba(20, 28, 38, 0.85);
+            --bg-input: #121a24;
+            --border-glow: rgba(0, 180, 255, 0.25);
+            --border-weak: rgba(0, 180, 255, 0.12);
+            --text-primary: #e0e9f2;
+            --text-secondary: #8ba3bf;
+            --text-muted: #5a7088;
+            --accent-cyan: #00d4ff;
+            --accent-blue: #0088cc;
+            --success: #00d084;
+            --warning: #ffaa00;
+            --danger: #ff4d5e;
+        }
+        html, body { 
+            background: 
+                radial-gradient(ellipse at top, #0f1822 0%, #070a0d 70%),
+                #070a0d;
+            color: var(--text-primary);
+            min-height: 100vh;
+        }
+        body { padding: 24px; }
+        .container { max-width:1440px; margin:0 auto; }
+
+        /* ========== 头部 ========== */
+        .header { 
+            display:flex; 
+            justify-content:space-between; 
+            align-items:flex-end; 
+            margin-bottom:24px; 
+            padding-bottom:16px;
+            border-bottom: 1px solid var(--border-weak);
+        }
+        .header h1 { 
+            font-size: 28px; 
+            font-weight: 600;
+            color: var(--accent-cyan);
+            letter-spacing: 1px;
+            text-shadow: 0 0 12px rgba(0, 212, 255, 0.35);
+        }
+        .header p { 
+            color: var(--text-secondary); 
+            font-size: 13px; 
+            margin-top: 6px;
+        }
+        .header-right { display:flex; gap:14px; }
+        .badge { 
+            background: var(--bg-panel);
+            border: 1px solid var(--border-glow);
+            border-radius: 8px;
+            padding: 8px 16px;
+            font-size: 12px;
+            color: var(--text-secondary);
+            backdrop-filter: blur(8px);
+            box-shadow: 0 0 16px rgba(0, 168, 255, 0.06);
+        }
+        .badge b { 
+            color: var(--accent-cyan); 
+            margin-left: 4px;
+            font-family: 'Consolas', 'Monaco', monospace;
+        }
+
+        /* ========== 主卡片 - 玻璃面板 ========== */
+        .main-card { 
+            background: var(--bg-panel); 
+            border-radius: 12px; 
+            padding: 24px; 
+            margin-bottom: 20px; 
+            border: 1px solid var(--border-glow);
+            box-shadow: 
+                0 4px 24px rgba(0, 0, 0, 0.4),
+                inset 0 1px 0 rgba(255, 255, 255, 0.03);
+            position: relative;
+        }
+        .main-card::before {
+            content: '';
+            position: absolute;
+            top: 0; left: 0;
+            width: 3px; height: 100%;
+            background: linear-gradient(to bottom, var(--accent-cyan), var(--accent-blue));
+            border-radius: 12px 0 0 12px;
+            opacity: 0.7;
+        }
+
+        .section-title { 
+            font-size: 15px; 
+            font-weight: 600; 
+            margin-bottom: 16px;
+            color: var(--accent-cyan);
+            letter-spacing: 0.5px;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+        .section-title::before {
+            content: '';
+            width: 6px; height: 6px;
+            border-radius: 50%;
+            background: var(--accent-cyan);
+            box-shadow: 0 0 8px var(--accent-cyan);
+        }
+
+        /* ========== 表单与输入 ========== */
+        .airport-row { 
+            display:grid; 
+            grid-template-columns:1fr 1fr auto; 
+            gap:14px; 
+            align-items:end; 
+            margin-bottom:24px; 
+        }
+        .form-group { display:flex; flex-direction:column; gap:6px; }
+        .form-group label { 
+            font-size: 12px; 
+            color: var(--text-secondary);
+            letter-spacing: 0.3px;
+        }
+        .form-group input, .form-group select { 
+            height: 44px; 
+            padding: 0 14px; 
+            background: var(--bg-input);
+            border: 1px solid var(--border-glow);
+            border-radius: 8px; 
+            font-size: 15px; 
+            color: var(--text-primary);
+            transition: all 0.2s ease;
+            outline: none;
+        }
+        .form-group input:focus, .form-group select:focus {
+            border-color: var(--accent-cyan);
+            box-shadow: 0 0 0 3px rgba(0, 212, 255, 0.15), 0 0 12px rgba(0, 168, 255, 0.2);
+        }
+        .form-group select {
+            cursor: pointer;
+            appearance: none;
+            background-image: url("data:image/svg+xml;charset=UTF-8,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2300d4ff' stroke-width='2'%3e%3cpolyline points='6 9 12 15 18 9'%3e%3c/polyline%3e%3c/svg%3e");
+            background-repeat: no-repeat;
+            background-position: right 12px center;
+            background-size: 16px;
+            padding-right: 36px;
+        }
+
+        /* ========== 按钮 ========== */
+        .btn-primary { 
+            height: 44px; 
+            padding: 0 32px; 
+            background: linear-gradient(135deg, #0099e6 0%, #00c8ff 100%);
+            color: #fff; 
+            border: 1px solid rgba(0, 230, 255, 0.5);
+            border-radius: 8px; 
+            font-size: 15px; 
+            cursor: pointer;
+            font-weight: 500;
+            transition: all 0.2s ease;
+            box-shadow: 0 0 16px rgba(0, 168, 255, 0.25);
+        }
+        .btn-primary:hover {
+            box-shadow: 0 0 24px rgba(0, 200, 255, 0.45);
+            filter: brightness(1.1);
+        }
+        .btn-primary:active { transform: translateY(1px); }
+
+        .btn-success { 
+            height: 44px; 
+            padding: 0 28px; 
+            background: linear-gradient(135deg, #00b37a 0%, #00e096 100%);
+            color: #fff; 
+            border: 1px solid rgba(0, 230, 150, 0.5);
+            border-radius: 8px; 
+            font-size: 15px; 
+            cursor: pointer;
+            font-weight: 500;
+            transition: all 0.2s ease;
+            box-shadow: 0 0 16px rgba(0, 200, 130, 0.25);
+        }
+        .btn-success:hover {
+            box-shadow: 0 0 24px rgba(0, 224, 150, 0.45);
+            filter: brightness(1.1);
+        }
+
+        .btn-secondary { 
+            height: 36px; 
+            padding: 0 16px; 
+            background: var(--bg-input);
+            border: 1px solid var(--border-glow);
+            border-radius: 6px; 
+            font-size: 13px; 
+            cursor: pointer;
+            color: var(--text-secondary);
+            transition: all 0.2s ease;
+        }
+        .btn-secondary:hover {
+            border-color: var(--accent-cyan);
+            color: var(--accent-cyan);
+            background: rgba(0, 212, 255, 0.06);
+        }
+
+        /* ========== 程序选择网格 ========== */
+        .proc-grid { 
+            display:grid; 
+            grid-template-columns:repeat(4,1fr); 
+            gap:12px; 
+            margin-bottom:12px; 
+        }
+        .proc-group { display:flex; flex-direction:column; gap:4px; }
+        .proc-group label { 
+            font-size: 11px; 
+            color: var(--text-muted);
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+        .proc-group select { 
+            height: 36px; 
+            padding: 0 12px; 
+            background: var(--bg-input);
+            border: 1px solid var(--border-glow);
+            border-radius: 6px; 
+            font-size: 13px; 
+            color: var(--text-primary);
+            outline: none;
+            transition: all 0.2s;
+        }
+        .proc-group select:focus {
+            border-color: var(--accent-cyan);
+            box-shadow: 0 0 8px rgba(0, 212, 255, 0.2);
+        }
+
+        /* ========== 表格 ========== */
+        .table-wrap { 
+            max-height: 400px; 
+            overflow-y:auto; 
+            border: 1px solid var(--border-weak);
+            border-radius: 8px; 
+            margin-top: 12px;
+            background: rgba(10, 16, 22, 0.4);
+        }
+        .table-wrap::-webkit-scrollbar { width: 6px; }
+        .table-wrap::-webkit-scrollbar-track { background: transparent; }
+        .table-wrap::-webkit-scrollbar-thumb { 
+            background: rgba(0, 180, 255, 0.2); 
+            border-radius: 3px; 
+        }
+        .table-wrap::-webkit-scrollbar-thumb:hover { background: rgba(0, 180, 255, 0.4); }
+
+        table { width:100%; border-collapse:collapse; font-size: 13px; }
+        th { 
+            position:sticky; 
+            top:0; 
+            background: #111a26; 
+            padding: 12px; 
+            border-bottom: 1px solid var(--border-glow); 
+            text-align:left;
+            color: var(--accent-cyan);
+            font-weight: 500;
+            font-size: 12px;
+            letter-spacing: 0.3px;
+        }
+        td { 
+            padding: 10px 12px; 
+            border-bottom: 1px solid rgba(255,255,255,0.05);
+            color: var(--text-primary);
+        }
+        tbody tr:hover {
+            background: rgba(0, 168, 255, 0.06);
+        }
+
+        /* ========== 类型标签 ========== */
+        .type-tag { 
+            display:inline-block; 
+            padding: 3px 8px; 
+            border-radius: 4px; 
+            font-size: 11px; 
+            font-weight: 500;
+            border: 1px solid transparent;
+        }
+        .type-airport { 
+            background: rgba(0, 136, 255, 0.12); 
+            color: #4db8ff; 
+            border-color: rgba(0, 136, 255, 0.3);
+        }
+        .type-vor { 
+            background: rgba(0, 208, 132, 0.12); 
+            color: #33e09f; 
+            border-color: rgba(0, 208, 132, 0.3);
+        }
+        .type-fix { 
+            background: rgba(255, 170, 0, 0.12); 
+            color: #ffc24d; 
+            border-color: rgba(255, 170, 0, 0.3);
+        }
+        .type-ndb { 
+            background: rgba(255, 77, 94, 0.12); 
+            color: #ff7a88; 
+            border-color: rgba(255, 77, 94, 0.3);
+        }
+
+        /* ========== 操作栏与统计 ========== */
+        .action-bar { 
+            display:flex; 
+            justify-content:space-between; 
+            align-items:center; 
+            margin-top: 18px; 
+            flex-wrap:wrap; 
+            gap: 12px;
+            padding-top: 16px;
+            border-top: 1px solid var(--border-weak);
+        }
+        .action-left { display: flex; gap: 10px; }
+        .stats { 
+            display:flex; 
+            gap: 24px; 
+            font-size: 13px; 
+            color: var(--text-secondary); 
+        }
+        .stats b { 
+            color: var(--accent-cyan); 
+            font-family: 'Consolas', monospace;
+            font-weight: 600;
+            margin-left: 4px;
+        }
+
+        /* ========== 飞行计划文本 ========== */
+        #flightPlanText {
+            background: rgba(10, 16, 22, 0.6);
+            border: 1px solid var(--border-weak);
+            border-radius: 8px;
+            padding: 14px 18px;
+            font-family: 'Consolas', 'Monaco', monospace;
+            font-size: 13px;
+            line-height: 1.8;
+            word-break: break-all;
+            color: #a0c8e8;
+        }
+
+        /* ========== 导入区域 ========== */
+        .import-area { 
+            margin-top: 20px; 
+            padding-top: 20px; 
+            border-top: 1px solid var(--border-weak); 
+        }
+        .import-area textarea { 
+            width: 100%; 
+            height: 120px; 
+            padding: 12px; 
+            background: var(--bg-input);
+            border: 1px solid var(--border-glow);
+            border-radius: 6px; 
+            font-family: 'Consolas', monospace; 
+            font-size: 12px; 
+            resize: vertical;
+            color: var(--text-primary);
+            outline: none;
+            transition: all 0.2s;
+        }
+        .import-area textarea:focus {
+            border-color: var(--accent-cyan);
+            box-shadow: 0 0 8px rgba(0, 212, 255, 0.15);
+        }
+        .import-area .btn-group { margin-top: 10px; display: flex; gap: 10px; }
+        .tip { 
+            font-size: 12px; 
+            color: var(--text-muted); 
+            margin-top: 8px; 
+        }
+
+        /* ========== 地图 ========== */
+        #routeMap {
+            height: 480px;
+            border-radius: 8px;
+            border: 1px solid var(--border-glow);
+            background: #0a1018;
+        }
+        /* 地图控件深色适配 */
+        .leaflet-control-zoom a {
+            background: var(--bg-panel) !important;
+            border-color: var(--border-glow) !important;
+            color: var(--text-primary) !important;
+        }
+        .leaflet-control-zoom a:hover {
+            background: rgba(0, 212, 255, 0.1) !important;
+            color: var(--accent-cyan) !important;
+        }
+        /* 航路点常驻标签 */
+        .xp-label-waypoint {
+            background: rgba(10, 16, 22, 0.75) !important;
+            border: 1px solid rgba(255, 255, 255, 0.12) !important;
+            color: #b0c8d8 !important;
+            font-size: 11px !important;
+            padding: 2px 6px !important;
+            border-radius: 4px !important;
+            font-weight: 400 !important;
+            box-shadow: 0 0 4px rgba(0,0,0,0.5) !important;
+            pointer-events: none !important;
+            white-space: nowrap !important;
+        }
+        .xp-label-airport {
+            background: rgba(10, 16, 22, 0.85) !important;
+            border: 1px solid rgba(0, 212, 255, 0.35) !important;
+            color: #e0e9f2 !important;
+            font-size: 13px !important;
+            padding: 3px 8px !important;
+            border-radius: 5px !important;
+            font-weight: 600 !important;
+            box-shadow: 0 0 8px rgba(0,0,0,0.6) !important;
+            pointer-events: none !important;
+            white-space: nowrap !important;
+        }
+        /* 文字阴影增强可读性 */
+        .leaflet-tooltip-top:before {
+            border-top-color: rgba(255,255,255,0.1) !important;
+        }
+        .leaflet-tooltip-right:before {
+            border-right-color: rgba(255,255,255,0.1) !important;
+        }
+
+        /* 城市/机场矢量标注（接近夜间地图效果） */
+        .xp-label-city {
+            background: rgba(0, 0, 0, 0.25) !important;
+            border: none !important;
+            color: #d8e6f2 !important;
+            font-size: 12px !important;
+            padding: 0 3px !important;
+            box-shadow: none !important;
+            pointer-events: none !important;
+            white-space: nowrap !important;
+        }
+        .xp-label-airport-geo {
+            background: rgba(0, 0, 0, 0.35) !important;
+            border: none !important;
+            color: #ffffff !important;
+            font-size: 12px !important;
+            padding: 0 4px !important;
+            box-shadow: none !important;
+            pointer-events: none !important;
+            white-space: nowrap !important;
+        }
+        .xp-label-city:before, .xp-label-airport-geo:before { display: none !important; }
+        .lowzoom .xp-label-airport-geo { display: none !important; }
+        .xp-label-capital {
+            color: #e2edf7 !important;
+            font-size: 12px !important;
+            font-weight: 600 !important;
+        }
+        .xp-label-provcap {
+            color: #cfe0ee !important;
+            font-size: 11px !important;
+            font-weight: 500 !important;
+        }
+        .xp-label-town {
+            color: #9fb3c8 !important;
+            font-size: 10px !important;
+            font-weight: 400 !important;
+        }
+        .zlt6 .xp-label-provcap { display: none !important; }
+        .zlt14 .xp-label-town { display: none !important; }
+        .xp-label-rwy {
+            background: transparent !important;
+            border: none !important;
+            color: #e8eef5 !important;
+            font-size: 13px !important;
+            font-weight: 600 !important;
+            padding: 0 !important;
+            box-shadow: none !important;
+            text-shadow: 0 0 3px #000, 0 0 4px #000 !important;
+            white-space: nowrap !important;
+        }
+        .xp-label-taxi {
+            background: rgba(10, 16, 22, 0.45) !important;
+            border: none !important;
+            color: #cfe0ee !important;
+            font-size: 10px !important;
+            padding: 0 2px !important;
+            border-radius: 2px !important;
+            box-shadow: none !important;
+            white-space: nowrap !important;
+        }
+        .xp-label-gate {
+            background: transparent !important;
+            border: none !important;
+            color: #ffffff !important;
+            font-size: 10px !important;
+            padding: 0 !important;
+            box-shadow: none !important;
+            text-shadow: 0 0 2px #000 !important;
+            white-space: nowrap !important;
+        }
+        .xp-label-rwy:before, .xp-label-taxi:before, .xp-label-gate:before { display: none !important; }
+        .xp-label-country {
+            background: transparent !important;
+            border: none !important;
+            color: #c9d8e6 !important;
+            font-size: 13px !important;
+            font-weight: 600 !important;
+            letter-spacing: 1px !important;
+            padding: 0 !important;
+            box-shadow: none !important;
+            text-shadow: 0 0 3px #000, 0 0 4px #000 !important;
+            white-space: nowrap !important;
+        }
+        .xp-label-admin1 {
+            background: transparent !important;
+            border: none !important;
+            color: #9fb3c8 !important;
+            font-size: 10px !important;
+            padding: 0 !important;
+            box-shadow: none !important;
+            text-shadow: 0 0 2px #000 !important;
+            white-space: nowrap !important;
+        }
+        .xp-label-geo {
+            background: transparent !important;
+            border: none !important;
+            color: #9aa7b4 !important;
+            font-size: 10px !important;
+            font-style: italic !important;
+            padding: 0 !important;
+            box-shadow: none !important;
+            text-shadow: 0 0 2px #000 !important;
+            white-space: nowrap !important;
+        }
+        .xp-label-country:before, .xp-label-admin1:before, .xp-label-geo:before { display: none !important; }
+        .zlt10 .xp-label-rwy { display: none !important; }
+        .zlt14 .xp-label-taxi { display: none !important; }
+        .zlt15 .xp-label-gate { display: none !important; }
+
+        /* ========== 航路卡片 / 设置 / 全屏 ========== */
+        #flightPlanText {
+            position: relative;
+            min-height: 52px;
+            padding-right: 74px;
+        }
+        .route-copy-btn {
+            position: absolute;
+            right: 10px;
+            bottom: 8px;
+            height: 28px;
+            padding: 0 12px;
+            background: rgba(60, 66, 74, 0.85);
+            border: 1px solid rgba(255, 255, 255, 0.12);
+            border-radius: 4px;
+            color: #d7dee6;
+            font-size: 12px;
+            cursor: pointer;
+        }
+        .route-copy-btn:hover { background: rgba(80, 88, 98, 0.95); color: #fff; }
+        .map-title-row { display: flex; align-items: center; justify-content: space-between; }
+        .map-fs-btn {
+            height: 28px;
+            padding: 0 10px;
+            background: var(--bg-input);
+            border: 1px solid var(--border-glow);
+            border-radius: 6px;
+            color: var(--text-primary);
+            font-size: 12px;
+            cursor: pointer;
+        }
+        .map-fs-btn:hover { border-color: var(--accent-cyan); color: var(--accent-cyan); }
+        .main-card.map-fullscreen {
+            position: fixed;
+            inset: 0;
+            z-index: 3000;
+            margin: 0;
+            border-radius: 0;
+            display: flex !important;
+            flex-direction: column;
+            padding: 12px;
+            background: #0b1016;
+        }
+        .main-card.map-fullscreen #routeMap {
+            flex: 1;
+            height: auto !important;
+        }
+        .gear-btn {
+            width: 40px;
+            height: 40px;
+            background: var(--bg-panel);
+            border: 1px solid var(--border-glow);
+            border-radius: 8px;
+            color: var(--text-primary);
+            font-size: 20px;
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+        }
+        .gear-btn:hover { color: var(--accent-cyan); border-color: var(--accent-cyan); }
+        .modal-overlay {
+            position: fixed;
+            inset: 0;
+            background: rgba(0, 0, 0, 0.55);
+            z-index: 4000;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+        .settings-panel {
+            width: 520px;
+            max-width: 92vw;
+            max-height: 88vh;
+            overflow-y: auto;
+            background: #111922;
+            border: 1px solid var(--border-glow);
+            border-radius: 10px;
+            padding: 18px 20px;
+            box-shadow: 0 12px 40px rgba(0, 0, 0, 0.6);
+        }
+        .settings-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            margin-bottom: 14px;
+            color: var(--accent-cyan);
+            font-size: 16px;
+            font-weight: 600;
+        }
+        .settings-close {
+            background: transparent;
+            border: none;
+            color: var(--text-secondary);
+            font-size: 18px;
+            cursor: pointer;
+        }
+        .settings-row {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            margin: 10px 0;
+            font-size: 13px;
+        }
+        .settings-row label { min-width: 130px; color: var(--text-secondary); }
+        .settings-row select,
+        .settings-row input[type=number] {
+            height: 34px;
+            padding: 0 10px;
+            background: var(--bg-input);
+            border: 1px solid var(--border-glow);
+            border-radius: 6px;
+            color: var(--text-primary);
+            outline: none;
+        }
+        .settings-section {
+            margin: 14px 0 6px;
+            color: var(--accent-cyan);
+            font-size: 13px;
+            font-weight: 600;
+        }
+        .settings-panel hr {
+            border: none;
+            border-top: 1px solid var(--border-weak);
+            margin: 12px 0;
+        }
+        .progress-wrap { margin-top: 8px; }
+        .progress-bar {
+            height: 10px;
+            background: #0b1118;
+            border: 1px solid var(--border-glow);
+            border-radius: 5px;
+            overflow: hidden;
+        }
+        .progress-bar > div {
+            height: 100%;
+            width: 0%;
+            background: linear-gradient(90deg, #0099e6, #00d4ff);
+            transition: width 0.2s ease;
+        }
+        .progress-text { margin-top: 6px; font-size: 12px; color: var(--text-secondary); }
+        .settings-status { margin-top: 6px; font-size: 12px; color: var(--text-secondary); }
+
+        /* ========== Toast 提示 ========== */
+        .toast { 
+            position:fixed; 
+            top: 30px; 
+            left: 50%; 
+            transform: translateX(-50%); 
+            background: var(--bg-panel);
+            color: var(--text-primary); 
+            padding: 12px 28px; 
+            border-radius: 10px; 
+            font-size: 14px; 
+            font-weight: 500; 
+            box-shadow: 0 8px 32px rgba(0,0,0,0.5);
+            z-index: 999; 
+            opacity: 0; 
+            transition: all 0.3s ease; 
+            pointer-events: none;
+            border: 1px solid var(--border-glow);
+        }
+        .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+        .toast.error { 
+            border-color: rgba(255, 77, 94, 0.5);
+            box-shadow: 0 0 24px rgba(255, 77, 94, 0.2);
+            color: #ff8a96;
+        }
+        .toast.success { 
+            border-color: rgba(0, 208, 132, 0.5);
+            box-shadow: 0 0 24px rgba(0, 208, 132, 0.2);
+            color: #55e8b0;
+        }
+
+        /* ========== 白天模式 / 响应式 ========== */
+        .theme-btn {
+            width: 40px;
+            height: 40px;
+            background: var(--bg-panel);
+            border: 1px solid var(--border-glow);
+            border-radius: 8px;
+            color: var(--accent-cyan);
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+        }
+        .theme-btn:hover { border-color: var(--accent-cyan); filter: brightness(1.1); }
+        .theme-btn svg { width: 22px; height: 22px; }
+        .theme-btn .icon-moon { display: none; }
+        body.light-theme .theme-btn .icon-sun { display: none; }
+        body.light-theme .theme-btn .icon-moon { display: block; }
+
+        body.light-theme {
+            --bg-deep: #f3f6fa;
+            --bg-panel: rgba(255, 255, 255, 0.92);
+            --bg-input: #ffffff;
+            --border-glow: rgba(0, 110, 180, 0.28);
+            --border-weak: rgba(0, 110, 180, 0.14);
+            --text-primary: #1b2a38;
+            --text-secondary: #4d6072;
+            --text-muted: #7a8ea3;
+            --accent-cyan: #0077b6;
+            --accent-blue: #005f8f;
+            --success: #0a8f5b;
+            --warning: #c97a00;
+            --danger: #d63346;
+            background: radial-gradient(ellipse at top, #ffffff 0%, #e8eef4 70%), #eef2f6;
+            color: var(--text-primary);
+        }
+        body.light-theme .main-card { box-shadow: 0 4px 20px rgba(30, 60, 90, 0.12); }
+        body.light-theme .main-card.map-fullscreen { background: #f3f6fa; }
+        body.light-theme #routeMap { background: #e5ecf2; }
+        body.light-theme th { background: #e7eef5; }
+        body.light-theme .table-wrap { background: rgba(255, 255, 255, 0.55); }
+        body.light-theme #flightPlanText { background: #eef3f8; color: #203447; }
+        body.light-theme .route-copy-btn { background: #dce7f0; color: #2a4055; border-color: #b9cbdc; }
+        body.light-theme .route-copy-btn:hover { background: #cfe0ec; color: #12293c; }
+        body.light-theme .settings-panel { background: #ffffff; border-color: var(--border-glow); }
+        body.light-theme .modal-overlay { background: rgba(20, 40, 60, 0.35); }
+        body.light-theme .progress-bar { background: #e1e9f1; }
+        body.light-theme .import-area textarea { background: #ffffff; }
+        body.light-theme .badge { background: rgba(255, 255, 255, 0.9); }
+        body.light-theme .btn-secondary { background: #ffffff; color: #2a4055; }
+        body.light-theme .leaflet-control-zoom a {
+            background: rgba(255, 255, 255, 0.95) !important;
+            color: #1b2a38 !important;
+        }
+        body.light-theme .leaflet-control-zoom a:hover { color: var(--accent-cyan) !important; }
+
+        /* Header 左侧：logo + 标题始终横向排列 */
+        .header-left {
+            display: flex;
+            align-items: center;
+            gap: 14px;
+            min-width: 0;
+        }
+        .header-logo {
+            height: 52px;
+            width: 52px;
+            flex: 0 0 52px;
+            object-fit: contain;
+            border-radius: 12px;
+            filter: drop-shadow(0 0 8px rgba(0, 212, 255, 0.35));
+            user-select: none;
+            pointer-events: none;
+        }
+        .header-left h1 {
+            line-height: 1.15;
+        }
+        .header-left p {
+            margin-top: 4px;
+        }
+
+        @media (max-width: 900px) {
+            body { padding: 12px; }
+            .container { max-width: 100%; }
+            .header { flex-direction: row; align-items: center; flex-wrap: wrap; gap: 12px;}
+            .header-right { width: auto; margin-left: auto; justify-content: flex-end; flex-wrap: wrap; }
+            .header-logo { height: 44px !important; width: 44px !important; flex-basis: 44px !important; }
+            .header h1 { font-size: 22px; }
+            .main-card { padding: 14px; }
+            .airport-row { grid-template-columns: 1fr 1fr; gap: 10px; }
+            .airport-row .btn-primary { grid-column: 1 / -1; width: 100%; }
+            .proc-grid { grid-template-columns: 1fr 1fr; }
+            .action-bar { flex-direction: column; align-items: stretch; }
+            .action-left { flex-wrap: wrap; }
+            .stats { flex-wrap: wrap; gap: 10px; }
+            .table-wrap { overflow-x: auto; }
+            .table-wrap table { min-width: 640px; }
+            .settings-panel { width: 92vw; padding: 14px; }
+            .settings-row { flex-wrap: wrap; }
+            .settings-row label { min-width: 100%; }
+            .settings-row select, .settings-row input[type=number] { flex: 1; min-width: 0; }
+        }
+
+        @media (max-width: 600px) {
+            body { padding: 8px; }
+            .header-logo { height: 38px !important; width: 38px !important; flex-basis: 38px !important; }
+            .header h1 { font-size: 19px; }
+            .airport-row { grid-template-columns: 1fr; }
+            .proc-grid { grid-template-columns: 1fr; }
+            .action-left { flex-direction: column; }
+            .action-left button { width: 100%; }
+            .btn-primary, .btn-success, .btn-secondary { height: 42px; }
+            #routeMap { height: 360px; }
+            .main-card.map-fullscreen { padding: 8px; }
+            .btn-group { flex-wrap: wrap; }
+            .import-area .btn-group select { max-width: 100%; width: 100%; }
+            .settings-row select, .settings-row input[type=number] { width: 100%; flex-basis: 100%; }
+            .toast { max-width: 90vw; text-align: center; }
+        }
+
+        /* ========== 飞行时间 ========== */
+        .time-row {
+            display: grid;
+            grid-template-columns: minmax(0, 1fr) auto auto minmax(0, 1fr);
+            gap: 12px;
+            align-items: end;
+            margin-bottom: 14px;
+        }
+        .time-row input {
+            width: 100%;
+            height: 44px;
+            padding: 0 14px;
+            background: var(--bg-input);
+            border: 1px solid var(--border-glow);
+            border-radius: 8px;
+            color: var(--text-primary);
+            font-size: 15px;
+            outline: none;
+        }
+        .time-row input:focus {
+            border-color: var(--accent-cyan);
+            box-shadow: 0 0 0 3px rgba(0, 212, 255, 0.15);
+        }
+        .time-row .btn-secondary { height: 44px; white-space: nowrap; }
+        .time-stats {
+            display: flex;
+            gap: 24px;
+            flex-wrap: wrap;
+            font-size: 13px;
+            color: var(--text-secondary);
+        }
+        .time-stats b {
+            color: var(--accent-cyan);
+            font-family: 'Consolas', 'Monaco', monospace;
+            font-weight: 600;
+            margin-left: 4px;
+        }
+        @media (max-width: 900px) {
+            .time-row { grid-template-columns: 1fr 1fr; }
+            .time-row .btn-secondary { width: 100%; }
+        }
+        @media (max-width: 600px) {
+            .time-row { grid-template-columns: 1fr; }
+            .time-stats { gap: 10px; }
+        }
+    </style>
+</head>
+<body>
+<div class="container">
+    <!-- 头部 -->
+    <div class="header">
+        <div class="header-left" style="display:flex; align-items:center; gap:14px; min-width:0;">
+            <img src="css/logo-mark.png"
+                alt="FlightMap · Rayleigh"
+                class="header-logo"
+                style="height:52px; width:52px; flex:0 0 52px; object-fit:contain; border-radius:12px; filter:drop-shadow(0 0 8px rgba(0,212,255,.35));">
+            <div style="min-width:0;">
+                <h1 data-i18n="appTitle" style="line-height:1.15;">FMS 航路生成系统</h1>
+                <p data-i18n="appSubtitle" style="margin-top:4px;">X-Plane 12 Flight Plan Builder</p>
+            </div>
+        </div>
+        <div class="header-right">
+            <span class="badge">🗂️ <span data-i18n="cycleLabel">Navigation Cycle</span> <b id="cycleDisplay">--</b></span>
+            <button id="themeBtn" class="theme-btn" onclick="toggleTheme()" title="Day/Night">
+                <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <circle cx="12" cy="12" r="4"></circle>
+                    <line x1="12" y1="2" x2="12" y2="5"></line>
+                    <line x1="12" y1="19" x2="12" y2="22"></line>
+                    <line x1="4.22" y1="4.22" x2="6.34" y2="6.34"></line>
+                    <line x1="17.66" y1="17.66" x2="19.78" y2="19.78"></line>
+                    <line x1="2" y1="12" x2="5" y2="12"></line>
+                    <line x1="19" y1="12" x2="22" y2="12"></line>
+                    <line x1="4.22" y1="19.78" x2="6.34" y2="17.66"></line>
+                    <line x1="17.66" y1="6.34" x2="19.78" y2="4.22"></line>
+                </svg>
+                <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
+                </svg>
+            </button>
+            <button id="settingsBtn" class="gear-btn" onclick="openSettings()" title="Settings">⚙</button>
+        </div>
+    </div>
+
+    <!-- 主卡片 -->
+    <div class="main-card">
+        <div class="section-title" data-i18n="sectionAirports">Departure / Arrival Airport</div>
+        <div class="airport-row">
+            <div class="form-group">
+                <label data-i18n="labelDep">Departure DEP</label>
+                <input type="text" id="depAirport" value="" placeholder="">
+            </div>
+            <div class="form-group">
+                <label data-i18n="labelArr">Arrival ARR</label>
+                <input type="text" id="arrAirport" value="" placeholder="">
+            </div>
+            <button class="btn-primary" onclick="queryRoute()" data-i18n="btnCalcRoute">Calculate Route</button>
+        </div>
+        <div class="tip" id="weatherInfo" style="margin-top:-10px;margin-bottom:16px;"></div>
+
+        <div class="section-title" data-i18n="sectionSid">Departure SID</div>
+        <div class="proc-grid">
+            <div class="proc-group"><label data-i18n="labelDepRwy">Departure Runway</label><select id="depRwy" onchange="onDepRwyChange()"></select></div>
+            <div class="proc-group"><label data-i18n="labelSid">SID Procedure</label><select id="sidSelect" onchange="onSidChange()"></select></div>
+            <div class="proc-group"><label data-i18n="labelSidTrans">Transition</label><select id="sidTrans"><option value="auto" data-i18n="optAuto">Auto</option></select></div>
+            <div class="proc-group"></div>
+        </div>
+
+        <div class="section-title" data-i18n="sectionStar">Arrival STAR / Approach</div>
+        <div class="proc-grid">
+            <div class="proc-group"><label data-i18n="labelArrRwy">Arrival Runway</label><select id="arrRwy" onchange="onArrRwyChange()"></select></div>
+            <div class="proc-group"><label data-i18n="labelStar">STAR Procedure</label><select id="starSelect" onchange="onStarChange()"></select></div>
+            <div class="proc-group"><label data-i18n="labelApp">Approach</label><select id="appSelect" onchange="onAppChange()"></select></div>
+            <div class="proc-group"><label data-i18n="labelAppTrans">Approach Transition</label><select id="appTrans" onchange="onAppTransChange()"></select></div>
+        </div>
+
+        <!-- 出发时间 / 预计到达 -->
+        <div class="main-card" id="timeCard" style="margin-top: 24px;">
+            <div class="section-title" data-i18n="timeSection">Departure Time / Estimated Arrival</div>
+            <div class="time-row">
+                <div class="form-group">
+                    <label data-i18n="labelDepTime">Departure Time DEP (HH:MM)</label>
+                    <input type="text" id="depTimeInput" placeholder="e.g. 09:30" data-i18n-placeholder="depTimePlaceholder" maxlength="5">
+                </div>
+                <button class="btn-secondary" onclick="setDepTimeNow()" data-i18n="btnNow">🕒 Now</button>
+                <button class="btn-secondary" onclick="syncSimTime()" data-i18n="btnSyncSim">✈ Sync Simulator</button>
+                <div class="form-group">
+                    <label data-i18n="labelCruiseSpeed">Cruise Speed (kt)</label>
+                    <input type="number" id="cruiseSpeedInput" value="420" min="50" max="1000" oninput="updateTimeInfo()">
+                </div>
+            </div>
+            <div class="time-stats">
+                <span><span data-i18n="statFlightTime">Est. Flight Time</span> <b id="statFlightTime">–</b></span>
+                <span><span data-i18n="statEta">Est. Arrival</span> <b id="statEta">–</b></span>
+                <span><span data-i18n="statRemainingDist">Remaining Distance</span> <b id="statRemainingDist">–</b></span>
+                <span><span data-i18n="statRemainingTime">Remaining Time</span> <b id="statRemainingTime">–</b></span>
+            </div>
+        </div>
+
+        <div class="section-title" style="margin-top:24px;" data-i18n="sectionWaypoints">Waypoint Sequence</div>
+        <div class="table-wrap">
+            <table>
+                <thead>
+                    <tr>
+                        <th>#</th>
+                        <th data-i18n="thIdent">Ident</th>
+                        <th data-i18n="thType">Type</th>
+                        <th data-i18n="thAirway">Airway</th>
+                        <th data-i18n="thLat">Latitude</th>
+                        <th data-i18n="thLon">Longitude</th>
+                        <th data-i18n="thLeg">Leg (NM)</th>
+                        <th data-i18n="thCum">Cumulative (NM)</th>
+                    </tr>
+                </thead>
+                <tbody id="waypointTable">
+                    <tr><td colspan="8" style="text-align:center;color:var(--text-muted);padding:36px;" data-i18n="emptyWaypoints">Click "Calculate Route" to generate a flight plan</td></tr>
+                </tbody>
+            </table>
+        </div>
+
+        <div class="action-bar">
+            <div class="action-left">
+                <button class="btn-secondary" onclick="toggleImport()" data-i18n="btnImportI1100">Import I1100 Text</button>
+                <button class="btn-secondary" onclick="clearRoute()" data-i18n="btnClearRoute">Clear Route</button>
+            </div>
+            <div class="stats">
+                <span><span data-i18n="statWaypoints">Waypoints</span> <b id="wpCount">0</b></span>
+                <span><span data-i18n="statDistance">Total Distance</span> <b id="totalNm">0.0</b> NM / <b id="totalKm">0.0</b> KM</span>
+            </div>
+            <button class="btn-success" onclick="exportFms()" data-i18n="btnExportFms">Export XP12 .fms</button>
+        </div>
+
+        <!-- 航路文本 -->
+        <div class="main-card" id="flightPlanCard" style="display:none; margin-top: 24px;">
+            <div class="section-title" data-i18n="routeTitle">Route</div>
+            <div id="flightPlanText"></div>
+            <button id="routeCopyBtn" class="route-copy-btn" onclick="copyRouteString()" data-i18n="btnCopy">Copy</button>
+        </div>
+
+        <!-- 航段明细 -->
+        <div class="main-card" id="legCard" style="display:none; margin-top: 24px;">
+            <div class="section-title" data-i18n="legTitle">Leg Details</div>
+            <div class="table-wrap">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>#</th>
+                            <th data-i18n="thFrom">From</th>
+                            <th data-i18n="thTo">To</th>
+                            <th data-i18n="thAirwayCode">Airway</th>
+                            <th data-i18n="thDistance">Distance (NM)</th>
+                        </tr>
+                    </thead>
+                    <tbody id="legTable"></tbody>
+                </table>
+            </div>
+        </div>
+
+        <!-- 地图 -->
+        <div class="main-card" id="mapCard" style="margin-top: 24px;">
+            <div class="map-title-row">
+                <div class="section-title" data-i18n="mapTitle">Route Preview</div>
+                <button id="mapFullscreenBtn" class="map-fs-btn" onclick="toggleMapFullscreen()" title="Fullscreen">⛶</button>
+            </div>
+            <div id="routeMap"></div>
+        </div>
+
+        <!-- 导入区域 -->
+        <div class="main-card" style="margin-top:24px;">
+            <div class="section-title" style="font-size:14px;" data-i18n="importTitle">I1100 Route Import</div>
+            <div class="import-area" id="importArea">
+                <textarea id="importText" data-i18n-placeholder="importPlaceholder" placeholder="Paste full I1100 flight plan content..."></textarea>
+                <div class="btn-group">
+                    <button class="btn-secondary" onclick="importRoute()" data-i18n="btnParseImport">Parse &amp; Import</button>
+                    <button class="btn-secondary" onclick="loadFmsList()" data-i18n="btnLoadFms">📂 Load FMS File</button>
+                    <select id="fmsFileSelect" onchange="onFmsFileSelected()" style="display:none; height:36px; background:var(--bg-input); border:1px solid var(--border-glow); border-radius:6px; color:var(--text-primary); padding:0 10px; max-width:320px; outline:none;"></select>
+                    <button class="btn-secondary" onclick="clearImport()" data-i18n="btnClear">Clear</button>
+                </div>
+                <div class="tip" data-i18n="importTip">Importing overwrites the current route; you can export it as a .fms file.</div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div id="settingsModal" class="modal-overlay" style="display:none;" onclick="if(event.target===this)closeSettings()">
+    <div class="settings-panel">
+        <div class="settings-header">
+            <span data-i18n="settingsTitle">Settings</span>
+            <button class="settings-close" onclick="closeSettings()">✕</button>
+        </div>
+        <div class="settings-row">
+            <label data-i18n="languageLabel">Language</label>
+            <select id="langSelect" onchange="onLanguageChange()">
+                <option value="en">ENG</option>
+                <option value="zh">中文</option>
+            </select>
+        </div>
+        <div class="settings-row">
+            <label data-i18n="portLabel">HTTP Port</label>
+            <input id="portInput" type="number" min="1024" max="65535" value="15000">
+            <button class="btn-secondary" onclick="applyPort()" data-i18n="applyBtn">Apply</button>
+        </div>
+        <div id="portStatus" class="settings-status"></div>
+        <hr>
+        <div class="settings-section" data-i18n="tileSection">Download Map Tiles</div>
+        <div class="settings-row">
+            <label data-i18n="countryLabel">Country</label>
+            <select id="tileCountry" onchange="updateTileEstimate()"></select>
+        </div>
+        <div class="settings-row">
+            <label data-i18n="zoomLabel">Max Zoom</label>
+            <input id="tileZoom" type="number" min="1" max="13" value="13" oninput="updateTileEstimate()">
+        </div>
+        <div id="tileEstimate" class="settings-status"></div>
+        <div class="settings-row">
+            <button class="btn-primary" id="tileDownloadBtn" onclick="startTileDownload()" data-i18n="downloadTilesBtn">Download Tiles</button>
+            <button class="btn-secondary" id="tileCancelBtn" onclick="cancelTileDownload()" style="display:none;" data-i18n="cancelBtn">Cancel</button>
+        </div>
+        <div id="tileProgressWrap" class="progress-wrap" style="display:none;">
+            <div class="progress-bar"><div id="tileProgressBar"></div></div>
+            <div id="tileProgressText" class="progress-text"></div>
+        </div>
+        <div id="tileStatus" class="settings-status"></div>
+        <hr>
+        <div class="settings-section" data-i18n="airportMapSection">Airport Detailed Map</div>
+        <div class="settings-row">
+            <button class="btn-primary" id="genGeoBtn" onclick="generateAirportGeojson()" data-i18n="generateAirportMapBtn">Generate Airport Map</button>
+        </div>
+        <div id="genGeoProgressWrap" class="progress-wrap" style="display:none;">
+
+            <div class="progress-bar"><div id="genGeoProgressBar"></div></div>
+
+            <div id="genGeoProgressText" class="progress-text"></div>
+
+        </div>
+
+        <div id="genGeoStatus" class="settings-status"></div>
+    </div>
+</div>
+
+<div id="toast" class="toast"></div>
+
+<script>
+    // ========== 配置 ==========
+    const API_BASE = (typeof window._fmApiBase !== 'undefined' && window._fmApiBase)
+        ? window._fmApiBase
+        : (window.location.protocol === 'file:' ? 'http://127.0.0.1:15000/api' : window.location.origin + '/api');
+
+    let currentWaypoints = [];
+    let currentDep = '';
+    let currentArr = '';
+    let currentCycle = '2508';
+    let depData = null;    // 缓存出发机场数据
+    let arrData = null;    // 缓存到达机场数据
+    let depWeather = null; // 出发机场天气 {wind_dir, wind_speed_kt, valid}
+    let arrWeather = null; // 到达机场天气
+    let depRwyRec = '', arrRwyRec = '';
+    let depRwyManual = false;  // 用户手动选择过出发跑道
+    let arrRwyManual = false;  // 用户手动选择过到达跑道
+    let appTransManual = false; // 用户手动选择了进近过渡（含“无”）
+    let _loading = false;  // 防重入锁
+    let _map = null;       // Leaflet 地图实例
+
+    // ========== 语言 / 设置 / 任务 ==========
+    const I18N = {
+        en: {
+            appTitle: 'FMS Route Builder',
+            appSubtitle: 'X-Plane 12 Flight Plan Builder',
+            cycleLabel: 'Navigation Cycle',
+            sectionAirports: 'Departure / Arrival Airport',
+            labelDep: 'Departure DEP', labelArr: 'Arrival ARR',
+            labelRouteType: 'Route Type', optHigh: 'High Altitude (HIGH)', optLow: 'Low Altitude (LOW)',
+            btnCalcRoute: 'Generate Route',
+            sectionSid: 'Departure SID', labelDepRwy: 'Departure Runway',
+            labelSid: 'SID Procedure', labelSidTrans: 'Transition', optAuto: 'Auto',
+            sectionStar: 'Arrival STAR / Approach', labelArrRwy: 'Arrival Runway',
+            labelStar: 'STAR Procedure', labelApp: 'Approach', labelAppTrans: 'Approach Transition',
+            sectionWaypoints: 'Waypoint Sequence',
+            thIdent: 'Ident', thType: 'Type', thAirway: 'Airway', thLat: 'Latitude',
+            thLon: 'Longitude', thLeg: 'Leg (NM)', thCum: 'Cumulative (NM)',
+            emptyWaypoints: 'Click "Calculate Route" to generate a flight plan',
+            btnImportI1100: 'Import I1100 Text', btnClearRoute: 'Clear Route',
+            statWaypoints: 'Waypoints', statDistance: 'Total Distance',
+            btnExportFms: 'Export XP12 .fms',
+            routeTitle: 'Route', btnCopy: 'Copy',
+            legTitle: 'Leg Details', thFrom: 'From', thTo: 'To',
+            thAirwayCode: 'Airway', thDistance: 'Distance (NM)',
+            mapTitle: 'Route Preview', fullscreen: 'Fullscreen', exitFullscreen: 'Exit Fullscreen',
+            importTitle: 'I1100 Route Import',
+            importPlaceholder: 'Paste full I1100 flight plan content...',
+            btnParseImport: 'Parse & Import', btnLoadFms: 'Load FMS File', btnClear: 'Clear',
+            importTip: 'Importing overwrites the current route; you can export it as a .fms file.',
+            settingsTitle: 'Settings', languageLabel: 'Language',
+            tileSection: 'Download Map Tiles', continentLabel: 'Continent',
+            continentAsia: 'Asia', continentEurope: 'Europe', continentNorthAmerica: 'North America',
+            continentSouthAmerica: 'South America', continentAfrica: 'Africa', continentOceania: 'Oceania',
+            zoomLabel: 'Max Zoom', downloadTilesBtn: 'Download Tiles', cancelBtn: 'Cancel',
+            airportMapSection: 'Airport Detailed Map', generateAirportMapBtn: 'Generate Airport Map',
+            noRoute: 'No valid route data', noRouteData: 'No route data', noLegData: 'No leg data', copied: 'Copied', copyFailed: 'Copy failed',
+            tileStarting: 'Starting tile download...', tileRunning: 'Downloading tiles...',
+            tileDone: 'Download complete', tileCancelled: 'Download cancelled', tileError: 'Download failed',
+            generating: 'Generating airport detailed map...', generateDone: 'Airport map generated',
+            generateError: 'Generation failed', appTransNone: 'None (no transition)', locateRoute: 'Locate Route', locateAircraft: 'Locate Aircraft', fmsSelectPrompt: '-- Select .fms file --', generateMapProgress: 'Generating...',
+            typeAirport: 'Airport', typeWaypoint: 'Waypoint', typeVORDME: 'VOR/DME', toDay: 'Switch to Day Mode', toNight: 'Switch to Night Mode',
+            runwayHead: 'Headwind', runwayTail: 'Tailwind', runwayCross: 'Crosswind', runwayRec: 'Recommended',
+            portLabel: 'HTTP Port', applyBtn: 'Apply', countryLabel: 'Country', portInvalid: 'Invalid port', portSaved: 'Server port updated to ',
+            invalidIcao: 'Invalid 4-letter ICAO code', routeFailed: 'Route generation failed: ', unknownError: 'Unknown error',
+            routeSuccess: 'Route generated ({n} points)', networkError: 'Network error: ', needRoute: 'Please generate a route first',
+            fmsExported: 'FMS file exported: ', exportFailed: 'Export failed: ', exportOk: 'Export succeeded',
+            pasteRoute: 'Please paste route text', noValidWaypoints: 'No valid waypoints recognized', importedCount: 'Imported {n} waypoints',
+            fmsListFailed: 'Failed to read FMS file list', noFmsFiles: 'No .fms files in Output/FMS plans',
+            foundFmsFiles: 'Found {n} FMS files', readFailed: 'Read failed: ', routeCleared: 'Route cleared',
+            timeSection: 'Departure Time / Estimated Arrival', labelDepTime: 'Departure Time DEP (HH:MM)',
+            depTimePlaceholder: 'e.g. 09:30', btnNow: 'Now', btnSyncSim: 'Sync Simulator',
+            labelCruiseSpeed: 'Cruise Speed (kt)', statFlightTime: 'Est. Flight Time',
+            statEta: 'Est. Arrival', statRemainingDist: 'Remaining Distance', statRemainingTime: 'Remaining Time',
+            simTimeUnavailable: 'Simulator time unavailable'
+        },
+        zh: {
+            appTitle: 'FMS 航路生成系统',
+            appSubtitle: 'X-Plane 12 飞行计划构建工具',
+            cycleLabel: '导航周期',
+            sectionAirports: '起飞机场 / 目的地机场',
+            labelDep: '出发机场 DEP', labelArr: '到达机场 ARR',
+            labelRouteType: '航路类型', optHigh: '高空航路 (HIGH)', optLow: '中低空航路 (LOW)',
+            btnCalcRoute: '生成航路',
+            sectionSid: '离场程序 SID', labelDepRwy: '出发跑道',
+            labelSid: 'SID 程序', labelSidTrans: '过渡航路', optAuto: '自动',
+            sectionStar: '进场程序 STAR / 进近 APP', labelArrRwy: '到达跑道',
+            labelStar: 'STAR 程序', labelApp: '进近方式', labelAppTrans: '进近过渡',
+            sectionWaypoints: '航路点序列',
+            thIdent: '标识', thType: '类型', thAirway: '航路', thLat: '纬度',
+            thLon: '经度', thLeg: '航段(NM)', thCum: '累计(NM)',
+            emptyWaypoints: '请点击「计算航路」生成飞行计划',
+            btnImportI1100: '导入 I1100 文本', btnClearRoute: '清空航路',
+            statWaypoints: '航点总数', statDistance: '总航程',
+            btnExportFms: '导出 XP12 .fms',
+            routeTitle: '航路', btnCopy: '复制',
+            legTitle: '航段明细', thFrom: '起点', thTo: '终点',
+            thAirwayCode: '航路代号', thDistance: '距离(NM)',
+            mapTitle: '航路预览', fullscreen: '全屏', exitFullscreen: '退出全屏',
+            importTitle: 'I1100 格式航路导入',
+            importPlaceholder: '粘贴完整的 I1100 格式航路内容...',
+            btnParseImport: '解析并导入', btnLoadFms: '读取 FMS 文件', btnClear: '清空',
+            importTip: '提示：导入后将覆盖当前航路，可直接导出为 .fms 文件',
+            settingsTitle: '设置', languageLabel: '语言',
+            tileSection: '下载地图瓦片', continentLabel: '大洲',
+            continentAsia: '亚洲', continentEurope: '欧洲', continentNorthAmerica: '北美洲',
+            continentSouthAmerica: '南美洲', continentAfrica: '非洲', continentOceania: '大洋洲',
+            zoomLabel: '最大缩放层级', downloadTilesBtn: '下载瓦片', cancelBtn: '取消',
+            airportMapSection: '机场详细地图', generateAirportMapBtn: '生成机场详细地图',
+            noRoute: '无有效航路数据', noRouteData: '无航路数据', noLegData: '无航段数据', copied: '已复制', copyFailed: '复制失败',
+            tileStarting: '正在准备下载瓦片...', tileRunning: '正在下载瓦片...',
+            tileDone: '下载完成', tileCancelled: '下载已取消', tileError: '下载失败',
+            generating: '正在生成机场详细地图...', generateDone: '机场详细地图已生成',
+            generateError: '生成失败', appTransNone: '无（不使用过渡点）', locateRoute: '定位到航线', locateAircraft: '定位到飞机', fmsSelectPrompt: '-- 选择 .fms 文件 --', generateMapProgress: '正在生成...',
+            typeAirport: '机场', typeWaypoint: '航路点', typeVORDME: 'VOR/DME', toDay: '切换到白天模式', toNight: '切换到黑夜模式',
+            runwayHead: '顶风', runwayTail: '顺风', runwayCross: '侧风', runwayRec: '推荐',
+            portLabel: 'HTTP 端口', applyBtn: '应用', countryLabel: '国家', portInvalid: '无效端口', portSaved: '服务器端口已更新为 ',
+            invalidIcao: '请输入有效的4位ICAO代码', routeFailed: '航路生成失败: ', unknownError: '未知错误',
+            routeSuccess: '航路生成成功（{n} 个航点）', networkError: '网络错误: ', needRoute: '请先生成航路',
+            fmsExported: 'FMS 文件已导出: ', exportFailed: '导出失败: ', exportOk: '导出成功',
+            pasteRoute: '请粘贴航路文本', noValidWaypoints: '未识别到有效航点', importedCount: '导入 {n} 个航点',
+            fmsListFailed: '读取 FMS 文件列表失败', noFmsFiles: 'Output/FMS plans 目录中没有 .fms 文件',
+            foundFmsFiles: '找到 {n} 个 FMS 文件', readFailed: '读取失败: ', routeCleared: '已清空航路',
+            timeSection: '出发时间 / 预计到达', labelDepTime: '出发时间 DEP (HH:MM)',
+            depTimePlaceholder: '如 09:30', btnNow: '当前时刻', btnSyncSim: '同步模拟器',
+            labelCruiseSpeed: '巡航速度 (kt)', statFlightTime: '预计飞行',
+            statEta: '预计到达', statRemainingDist: '剩余航程', statRemainingTime: '剩余飞行',
+            simTimeUnavailable: '无法获取模拟器时间'
+        }
+    };
+
+    let currentTheme = 'dark';
+    try {
+        const savedTheme = localStorage.getItem('flightmap_theme');
+        if (savedTheme === 'light' || savedTheme === 'dark') currentTheme = savedTheme;
+    } catch (e) {}
+
+    function applyTheme() {
+        document.body.classList.toggle('light-theme', currentTheme === 'light');
+        const btn = document.getElementById('themeBtn');
+        if (btn) btn.title = t(currentTheme === 'light' ? 'toNight' : 'toDay');
+    }
+
+    function toggleTheme() {
+        currentTheme = currentTheme === 'light' ? 'dark' : 'light';
+        try { localStorage.setItem('flightmap_theme', currentTheme); } catch (e) {}
+        applyTheme();
+        if (_map) setTimeout(function () { _map.invalidateSize(); }, 0);
+    }
+
+    let currentLang = 'en';
+    try {
+        const savedLang = localStorage.getItem('flightmap_lang');
+        if (savedLang === 'zh' || savedLang === 'en') currentLang = savedLang;
+    } catch (e) {}
+
+    function t(key) {
+        return (I18N[currentLang] && I18N[currentLang][key]) || I18N.en[key] || key;
+    }
+
+    function updateHeaderSubtitle() {
+        const el = document.querySelector('.header p');
+        if (!el) return;
+        const cycEl = document.getElementById('cycleDisplay');
+        const cyc = cycEl ? cycEl.textContent : '--';
+        el.textContent = t('appSubtitle');
+    }
+
+    function applyLanguage() {
+        applyTheme();
+        document.documentElement.lang = currentLang === 'zh' ? 'zh-CN' : 'en';
+        document.title = t('appTitle') + ' | X-Plane 12';
+        document.querySelectorAll('[data-i18n]').forEach(el => {
+            const k = el.getAttribute('data-i18n');
+            if (I18N[currentLang] && I18N[currentLang][k]) el.textContent = I18N[currentLang][k];
+        });
+        document.querySelectorAll('[data-i18n-placeholder]').forEach(el => {
+            const k = el.getAttribute('data-i18n-placeholder');
+            if (I18N[currentLang] && I18N[currentLang][k]) el.placeholder = I18N[currentLang][k];
+        });
+        const langSel = document.getElementById('langSelect');
+        if (langSel) langSel.value = currentLang;
+        const fsBtn = document.getElementById('mapFullscreenBtn');
+        if (fsBtn) {
+            const card = document.getElementById('mapCard');
+            const isFs = card && card.classList.contains('map-fullscreen');
+            fsBtn.title = t(isFs ? 'exitFullscreen' : 'fullscreen');
+        }
+        document.querySelectorAll('.map-ctrl-route').forEach(function(el){ el.title = t('locateRoute'); });
+        document.querySelectorAll('.map-ctrl-ac').forEach(function(el){ el.title = t('locateAircraft'); });
+        updateHeaderSubtitle();
+        if (depData || arrData) updateWeatherInfo(currentDep, currentArr, depWeather, arrWeather, depRwyRec, arrRwyRec);
+        if (depData) { rebuildRunwaySelect('depRwy', depData.runways, depWeather, true); }
+        if (arrData) { rebuildRunwaySelect('arrRwy', arrData.runways, arrWeather, true); }
+        if (_countries.length) populateCountrySelect();
+        if (currentWaypoints && currentWaypoints.length) renderTable();
+    }
+
+    function openSettings() {
+        const m = document.getElementById('settingsModal');
+        if (m) m.style.display = 'flex';
+        const portInput = document.getElementById('portInput');
+        if (portInput) {
+            let savedPort = '';
+            try { savedPort = localStorage.getItem('flightmap_port') || ''; } catch (e) {}
+            const locPort = (window.location && window.location.port) ? window.location.port : '';
+            portInput.value = savedPort || locPort || '15000';
+        }
+        loadCountries();
+        applyLanguage();
+        updateTileEstimate();
+    }
+
+    function closeSettings() {
+        const m = document.getElementById('settingsModal');
+        if (m) m.style.display = 'none';
+    }
+
+    function onLanguageChange() {
+        const sel = document.getElementById('langSelect');
+        currentLang = (sel && sel.value === 'zh') ? 'zh' : 'en';
+        try { localStorage.setItem('flightmap_lang', currentLang); } catch (e) {}
+        applyLanguage();
+    }
+
+    function toggleMapFullscreen() {
+        const card = document.getElementById('mapCard');
+        if (!card) return;
+        card.classList.toggle('map-fullscreen');
+        const isFs = card.classList.contains('map-fullscreen');
+        const btn = document.getElementById('mapFullscreenBtn');
+        if (btn) btn.title = t(isFs ? 'exitFullscreen' : 'fullscreen');
+        setTimeout(function () { if (_map) _map.invalidateSize(); }, 120);
+    }
+
+    let _tileJobId = null;
+    let _tilePollTimer = null;
+    let _genJobId = null;
+    let _genPollTimer = null;
+
+    function apiBaseUrl() {
+        return window._fmApiBase || 'http://127.0.0.1:15000/api';
+    }
+
+    const TILE_LIMIT = 300000;
+    let _countries = [];
+    let _countriesPromise = null;
+
+    function loadCountries() {
+        if (_countries.length) return Promise.resolve(_countries);
+        if (!_countriesPromise) {
+            _countriesPromise = fetch('assets/geojson/countries.json')
+                .then(r => r.ok ? r.json() : [])
+                .catch(() => [])
+                .then(list => {
+                    _countries = Array.isArray(list) ? list : [];
+                    populateCountrySelect();
+                    return _countries;
+                });
+        }
+        return _countriesPromise;
+    }
+
+    function populateCountrySelect() {
+        const sel = document.getElementById('tileCountry');
+        if (!sel || !_countries.length) return;
+        const prev = sel.value;
+        const zh = currentLang === 'zh';
+        sel.innerHTML = _countries.map((c, i) =>
+            '<option value="' + i + '">' + escapeHtml(zh ? (c.name_zh || c.name_en) : c.name_en) + '</option>'
+        ).join('');
+        if (prev !== '' && prev !== undefined && Number(prev) < _countries.length) {
+            sel.value = prev;
+        } else {
+            let idx = _countries.findIndex(c => /^(CN|CHN)$/i.test(c.code || '') || /China/i.test(c.name_en || ''));
+            sel.value = idx >= 0 ? String(idx) : '0';
+        }
+        updateTileEstimate();
+    }
+
+    function tileGridCount(box, z) {
+        const n = Math.pow(2, z);
+        const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+        const tx = lon => Math.floor((lon + 180) / 360 * n);
+        const ty = lat => {
+            const r = lat * Math.PI / 180;
+            return Math.floor((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2 * n);
+        };
+        const x0 = clamp(tx(box.lonMin), 0, n - 1);
+        const x1 = clamp(tx(box.lonMax), 0, n - 1);
+        const y0 = clamp(ty(box.latMax), 0, n - 1);
+        const y1 = clamp(ty(box.latMin), 0, n - 1);
+        return (x1 - x0 + 1) * (y1 - y0 + 1);
+    }
+
+    function updateTileEstimate() {
+        const el = document.getElementById('tileEstimate');
+        if (!el) return;
+        const sel = document.getElementById('tileCountry');
+        const zoomEl = document.getElementById('tileZoom');
+        const zoom = Math.max(1, Math.min(13, parseInt(zoomEl && zoomEl.value, 10) || 13));
+        const idx = sel ? parseInt(sel.value, 10) : -1;
+        const c = (idx >= 0 && idx < _countries.length) ? _countries[idx] : null;
+        if (!c) { el.textContent = ''; return; }
+        let grid = 0;
+        for (let z = 0; z <= zoom; z++) grid += tileGridCount(c, z);
+        const positions = grid * 2;
+        const mb = grid * 5 / 1024; // ~4KB base + ~1KB reference per grid tile
+        const zh = currentLang === 'zh';
+        let text = (zh ? '预计下载：' : 'Estimated: ') + positions.toLocaleString() +
+            (zh ? ' 个瓦片位置，约 ' : ' tile positions, ~ ') + mb.toFixed(1) + ' MB';
+        if (positions > TILE_LIMIT) {
+            text += zh ? '（超过 300000 上限，请降低最大缩放层级）' : ' (exceeds 300000 limit, lower max zoom)';
+        }
+        el.textContent = text;
+    }
+
+    async function applyPort() {
+        const input = document.getElementById('portInput');
+        const status = document.getElementById('portStatus');
+        const port = parseInt(input && input.value, 10);
+        if (!port || port < 1024 || port > 65535) {
+            if (status) status.textContent = t('portInvalid');
+            return;
+        }
+        try {
+            const resp = await fetch(apiBaseUrl() + '/set_port?port=' + encodeURIComponent(port));
+            const data = await resp.json();
+            if (!resp.ok || !data.success) throw new Error(data.error || ('HTTP ' + resp.status));
+            try { localStorage.setItem('flightmap_port', String(port)); } catch (e) {}
+            if (status) status.textContent = t('portSaved') + port;
+            setTimeout(function () {
+                window.location.href = 'http://127.0.0.1:' + port + '/index.html';
+            }, 1000);
+        } catch (e) {
+            if (status) status.textContent = t('portInvalid') + ': ' + e.message;
+        }
+    }
+
+    async function startTileDownload() {
+        if (_tileJobId) return;
+        const countrySel = document.getElementById('tileCountry');
+        const idx = countrySel ? parseInt(countrySel.value, 10) : -1;
+        const country = (idx >= 0 && idx < _countries.length) ? _countries[idx] : null;
+        const zoom = parseInt(document.getElementById('tileZoom').value, 10) || 13;
+        const statusEl = document.getElementById('tileStatus');
+        if (!country) {
+            statusEl.textContent = t('tileError') + ': ' + t('countryLabel');
+            return;
+        }
+        const wrap = document.getElementById('tileProgressWrap');
+        const bar = document.getElementById('tileProgressBar');
+        const txt = document.getElementById('tileProgressText');
+        const dlBtn = document.getElementById('tileDownloadBtn');
+        const cancelBtn = document.getElementById('tileCancelBtn');
+        statusEl.textContent = t('tileStarting');
+        wrap.style.display = 'block';
+        bar.style.width = '0%';
+        txt.textContent = '0 / 0';
+        dlBtn.disabled = true;
+        cancelBtn.style.display = 'inline-block';
+        try {
+            const qs = 'lonMin=' + country.lonMin + '&latMin=' + country.latMin +
+                '&lonMax=' + country.lonMax + '&latMax=' + country.latMax +
+                '&zoom=' + encodeURIComponent(zoom);
+            const resp = await fetch(apiBaseUrl() + '/tile_download?' + qs);
+            const data = await resp.json();
+            if (!resp.ok || !data.success) throw new Error(data.error || ('HTTP ' + resp.status));
+            _tileJobId = data.id;
+            pollTileProgress();
+        } catch (e) {
+            statusEl.textContent = t('tileError') + ': ' + e.message;
+            dlBtn.disabled = false;
+            cancelBtn.style.display = 'none';
+            wrap.style.display = 'none';
+        }
+    }
+
+    async function pollTileProgress() {
+        if (!_tileJobId) return;
+        const id = _tileJobId;
+        const statusEl = document.getElementById('tileStatus');
+        const bar = document.getElementById('tileProgressBar');
+        const txt = document.getElementById('tileProgressText');
+        const dlBtn = document.getElementById('tileDownloadBtn');
+        const cancelBtn = document.getElementById('tileCancelBtn');
+        try {
+            const resp = await fetch(apiBaseUrl() + '/job_status?id=' + encodeURIComponent(id));
+            const data = await resp.json();
+            if (!resp.ok || !data.success) throw new Error(data.error || ('HTTP ' + resp.status));
+            let prog = null;
+            if (data.progress) {
+                try { prog = JSON.parse(data.progress); } catch (e) {}
+            }
+            if (prog) {
+                const done = Number(prog.done) || 0;
+                const total = Number(prog.total) || 0;
+                const pct = total > 0 ? Math.min(100, Math.round(done * 100 / total)) : 0;
+                bar.style.width = pct + '%';
+                txt.textContent = done + ' / ' + total + ' (' + pct + '%)' + (prog.message ? ' - ' + prog.message : '');
+                if (prog.status === 'error') {
+                    statusEl.textContent = t('tileError') + (prog.message ? ': ' + prog.message : '');
+                } else if (prog.status === 'cancelled') {
+                    statusEl.textContent = t('tileCancelled');
+                } else if (prog.status === 'done') {
+                    statusEl.textContent = t('tileDone');
+                } else {
+                    statusEl.textContent = t('tileRunning');
+                }
+            }
+            const finished = data.status === 'done' || data.status === 'error' ||
+                (prog && (prog.status === 'cancelled' || prog.status === 'error' || prog.status === 'done'));
+            if (finished) {
+                if (data.status === 'error') {
+                    const reason = (prog && prog.message) ? prog.message : (data.log || '');
+                    statusEl.textContent = t('tileError') + (reason ? ': ' + String(reason).trim() : '');
+                } else if (prog && prog.status === 'error') {
+                    statusEl.textContent = t('tileError') + (prog.message ? ': ' + prog.message : '');
+                } else if (data.status === 'done' && (!prog || prog.status !== 'cancelled')) {
+                    statusEl.textContent = t('tileDone');
+                }
+                _tileJobId = null;
+                dlBtn.disabled = false;
+                cancelBtn.style.display = 'none';
+                return;
+            }
+        } catch (e) {
+            statusEl.textContent = t('tileError') + ': ' + e.message;
+            _tileJobId = null;
+            dlBtn.disabled = false;
+            cancelBtn.style.display = 'none';
+            return;
+        }
+        _tilePollTimer = setTimeout(pollTileProgress, 600);
+    }
+
+    async function cancelTileDownload() {
+        if (!_tileJobId) return;
+        try {
+            await fetch(apiBaseUrl() + '/job_cancel?id=' + encodeURIComponent(_tileJobId));
+        } catch (e) {}
+    }
+
+    async function generateAirportGeojson() {
+        if (_genJobId) return;
+        const statusEl = document.getElementById('genGeoStatus');
+        const btn = document.getElementById('genGeoBtn');
+        const wrap = document.getElementById('genGeoProgressWrap');
+        const bar = document.getElementById('genGeoProgressBar');
+        const txt = document.getElementById('genGeoProgressText');
+        statusEl.textContent = t('generating');
+        wrap.style.display = 'block';
+        bar.style.width = '0%';
+        txt.textContent = t('generateMapProgress');
+        btn.disabled = true;
+        try {
+            const resp = await fetch(apiBaseUrl() + '/generate_airport_geojson', { method: 'POST' });
+            const data = await resp.json();
+            if (!resp.ok || !data.success) throw new Error(data.error || ('HTTP ' + resp.status));
+            _genJobId = data.id;
+            pollGenerateJob();
+        } catch (e) {
+            statusEl.textContent = t('generateError') + ': ' + e.message;
+            wrap.style.display = 'none';
+            btn.disabled = false;
+        }
+    }
+
+    async function pollGenerateJob() {
+        if (!_genJobId) return;
+        const id = _genJobId;
+        const statusEl = document.getElementById('genGeoStatus');
+        const btn = document.getElementById('genGeoBtn');
+        const wrap = document.getElementById('genGeoProgressWrap');
+        const bar = document.getElementById('genGeoProgressBar');
+        const txt = document.getElementById('genGeoProgressText');
+        try {
+            const resp = await fetch(apiBaseUrl() + '/job_status?id=' + encodeURIComponent(id));
+            const data = await resp.json();
+            if (!resp.ok || !data.success) throw new Error(data.error || ('HTTP ' + resp.status));
+            let prog = null;
+            if (data.progress) { try { prog = JSON.parse(data.progress); } catch (e) {} }
+            if (prog) {
+                const done = Number(prog.done) || 0;
+                const total = Number(prog.total) || 0;
+                const pct = total > 0 ? Math.min(100, Math.round(done * 100 / total)) : 0;
+                bar.style.width = pct + '%';
+                txt.textContent = pct + '%' + (prog.message ? ' - ' + prog.message : '');
+                statusEl.textContent = prog.status === 'error' ? t('generateError') : t('generating');
+            }
+            if (data.status === 'done') {
+                _genJobId = null;
+                btn.disabled = false;
+                bar.style.width = '100%';
+                txt.textContent = '100%';
+                statusEl.textContent = t('generateDone');
+                _geoManifest = null;
+                _geoManifestPromise = null;
+                GEO_OVERLAY_SPECS.forEach(s => { s._cellSets = null; });
+                if (typeof renderMap === 'function' && typeof L !== 'undefined') renderMap();
+                return;
+            }
+            if (data.status === 'error') {
+                _genJobId = null;
+                btn.disabled = false;
+                const reason = (prog && prog.message) ? prog.message : (data.log || '');
+                statusEl.textContent = t('generateError') + (reason ? ': ' + String(reason).trim() : '');
+                return;
+            }
+            _genPollTimer = setTimeout(pollGenerateJob, 800);
+        } catch (e) {
+            statusEl.textContent = t('generateError') + ': ' + e.message;
+            _genJobId = null;
+            btn.disabled = false;
+        }
+    }
+
+    // ========== 工具函数 ==========
+    function showToast(msg, type) {
+        const el = document.getElementById('toast');
+        el.textContent = msg;
+        el.className = 'toast' + (type === 'error' ? ' error' : '') + (type === 'success' ? ' success' : '');
+        el.classList.add('show');
+        clearTimeout(el._timer);
+        el._timer = setTimeout(() => el.classList.remove('show'), 3000);
+    }
+
+    function calcDistance(lat1, lon1, lat2, lon2) {
+        const R = 3440.065;
+        const toRad = d => d * Math.PI / 180;
+        const dLat = toRad(lat2 - lat1);
+        const dLon = toRad(lon2 - lon1);
+        const a = Math.sin(dLat/2)**2 + Math.cos(toRad(lat1))*Math.cos(toRad(lat2))*Math.sin(dLon/2)**2;
+        return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
+    }
+
+    function getTypeInfo(type) {
+        const map = {
+            '1': {cls:'type-airport', label:t('typeAirport')},
+            '2': {cls:'type-vor', label:'VOR'},
+            '3': {cls:'type-vor', label:t('typeVORDME')},
+            '4': {cls:'type-ndb', label:'NDB'},
+            '11': {cls:'type-fix', label:t('typeWaypoint')},
+            '12': {cls:'type-fix', label:t('typeWaypoint')}
+        };
+        return map[String(type)] || {cls:'type-fix', label:t('typeWaypoint')};
+    }
+
+    // 保存并恢复下拉框当前选中值的工具
+    function rebuildSelect(selId, values, prevValue) {
+        const sel = document.getElementById(selId);
+        sel.innerHTML = values.map(v => `<option value="${v}">${v}</option>`).join('');
+        if (prevValue && values.includes(prevValue)) {
+            sel.value = prevValue;
+        }
+    }
+
+    // ========== 天气与跑道选择 ==========
+    function rwyHeadingDeg(rwy) {
+        const m = String(rwy || '').toUpperCase().match(/(\d{1,2})/);
+        if (!m) return null;
+        const n = parseInt(m[1], 10);
+        return (n % 36) * 10;
+    }
+
+    function computeRunwayWind(rwy, weather) {
+        if (!weather || !weather.valid) return null;
+        const hdg = rwyHeadingDeg(rwy);
+        if (hdg === null) return null;
+        const diff = (weather.wind_dir - hdg) * Math.PI / 180;
+        return {
+            head: weather.wind_speed_kt * Math.cos(diff),
+            cross: Math.abs(weather.wind_speed_kt * Math.sin(diff))
+        };
+    }
+
+    async function fetchWeather(lat, lon) {
+        if (!isValidCoord(lat, lon)) return null;
+        try {
+            const resp = await fetch(`${API_BASE}/weather?lat=${lat.toFixed(6)}&lon=${lon.toFixed(6)}`);
+            if (!resp.ok) return null;
+            const d = await resp.json();
+            if (d && d.valid) return d;
+        } catch (e) { /* weather unavailable */ }
+        return null;
+    }
+
+    function rebuildRunwaySelect(selId, runways, weather, manual) {
+        const sel = document.getElementById(selId);
+        const prev = sel.value;
+        let bestVal = null, bestHead = -Infinity;
+        const items = (runways || []).map(r => {
+            let label = r, info = null;
+            if (weather && weather.valid) {
+                info = computeRunwayWind(r, weather);
+                if (info) {
+                    const span = info.head >= 0 ? t('runwayHead') : t('runwayTail');
+                    label = `${r} · ${span} ${Math.abs(info.head).toFixed(1)}kt / ${t('runwayCross')} ${info.cross.toFixed(1)}kt`;
+                    if (info.head > bestHead) { bestHead = info.head; bestVal = r; }
+                }
+            }
+            return { value: r, label };
+        });
+        if (bestVal) {
+            const best = items.find(it => it.value === bestVal);
+            if (best) best.label += ' (' + t('runwayRec') + ')';
+        }
+        sel.innerHTML = items.map(it => `<option value="${it.value}">${it.label}</option>`).join('');
+        let target = null;
+        if (!manual && bestVal) target = bestVal;
+        else if (prev && (runways || []).includes(prev)) target = prev;
+        else if (runways && runways.length) target = runways[0];
+        if (target) sel.value = target;
+        return bestVal;
+    }
+
+    function updateWeatherInfo(dep, arr, wDep, wArr, recDep, recArr) {
+        const el = document.getElementById('weatherInfo');
+        if (!el) return;
+        const zh = currentLang === 'zh';
+        const parts = [];
+        const fmt = (code, w, rec) => {
+            if (!w) return code + ' ' + (zh ? '天气不可用' : 'Weather N/A');
+            let s = code + ' ' + (zh ? '风向' : 'Wind') + ' ' + Math.round(w.wind_dir) + '° / ' + w.wind_speed_kt.toFixed(1) + 'kt';
+            if (rec) s += ' · ' + (zh ? '推荐跑道' : 'Recommended RWY') + ' ' + rec;
+            return s;
+        };
+        if (depData) parts.push(fmt(dep, wDep, recDep));
+        if (arrData) parts.push(fmt(arr, wArr, recArr));
+        el.textContent = parts.join('   |   ');
+    }
+
+    // ========== 机场数据加载（机场数据缓存，天气每次刷新） ==========
+    async function loadAirportData(dep, arr) {
+        const airportsChanged = (dep !== currentDep || arr !== currentArr || !depData || !arrData);
+        if (airportsChanged) {
+            const navApi = window.navApi;
+            if (navApi) {
+                depData = await navApi.getAirport(dep);
+                arrData = await navApi.getAirport(arr);
+            } else {
+                const depResp = await fetch(`${API_BASE}/airport/${dep}`);
+                const arrResp = await fetch(`${API_BASE}/airport/${arr}`);
+                if (!depResp.ok || !arrResp.ok) {
+                    throw new Error('机场数据加载失败');
+                }
+                depData = await depResp.json();
+                arrData = await arrResp.json();
+            }
+            currentDep = dep;
+            currentArr = arr;
+            depRwyManual = false;
+            arrRwyManual = false;
+            appTransManual = false;
+        }
+
+        // 读取游戏内天气（顺序请求），按顶风自动选择可用跑道
+        depWeather = await fetchWeather(depData.lat, depData.lon);
+        arrWeather = await fetchWeather(arrData.lat, arrData.lon);
+
+        const recDep = rebuildRunwaySelect('depRwy', depData.runways, depWeather, depRwyManual);
+        const recArr = rebuildRunwaySelect('arrRwy', arrData.runways, arrWeather, arrRwyManual);
+        depRwyRec = recDep || ''; arrRwyRec = recArr || '';
+        updateWeatherInfo(dep, arr, depWeather, arrWeather, recDep, recArr);
+
+        // 填充 SID/STAR/APP 下拉框
+        refreshSidOptions();
+        refreshStarOptions();
+        refreshAppOptions();
+    }
+
+    function refreshSidOptions() {
+        if (!depData) return;
+        const rwy = document.getElementById('depRwy').value;
+        const prev = document.getElementById('sidSelect').value;
+        let sids = depData.sids[rwy] || depData.sids['default'] || [];
+        if (!sids.length) sids = [...new Set(Object.values(depData.sids || {}).flat())];
+        if (!sids.length) sids = ['DEFAULT'];
+        rebuildSelect('sidSelect', sids, prev);
+    }
+
+    function refreshStarOptions() {
+        if (!arrData) return;
+        const rwy = document.getElementById('arrRwy').value;
+        const prev = document.getElementById('starSelect').value;
+        let stars = arrData.stars[rwy] || arrData.stars['default'] || [];
+        if (!stars.length) stars = [...new Set(Object.values(arrData.stars || {}).flat())];
+        if (!stars.length) stars = ['DEFAULT'];
+        rebuildSelect('starSelect', stars, prev);
+    }
+
+    // ========== 核心API调用 ==========
+    // ========== 飞行时间 / 预计到达 ==========
+    function parseDepTimeMinutes(value) {
+        const m = String(value || '').trim().match(/^(\d{1,2}):?(\d{0,2})$/);
+        if (!m) return null;
+        const h = parseInt(m[1], 10);
+        const mi = m[2] ? parseInt(m[2], 10) : 0;
+        if (!isFinite(h) || !isFinite(mi) || h > 23 || mi > 59) return null;
+        return h * 60 + mi;
+    }
+
+    function formatHoursMinutes(totalMinutes) {
+        if (!isFinite(totalMinutes) || totalMinutes < 0) return '–';
+        const total = Math.round(totalMinutes);
+        const h = Math.floor(total / 60);
+        const m = total % 60;
+        return String(h).padStart(2, '0') + ':' + String(m).padStart(2, '0');
+    }
+
+    function formatClockTime(totalMinutes) {
+        if (!isFinite(totalMinutes)) return '–';
+        const t = ((Math.round(totalMinutes) % 1440) + 1440) % 1440;
+        return String(Math.floor(t / 60)).padStart(2, '0') + ':' + String(t % 60).padStart(2, '0');
+    }
+
+    function computeRouteDistanceNm() {
+        if (!currentWaypoints || currentWaypoints.length < 2) return 0;
+        let total = 0;
+        let prev = null;
+        for (const w of currentWaypoints) {
+            if (!isValidCoord(w.lat, w.lon)) continue;
+            if (prev) total += calcDistance(prev.lat, prev.lon, w.lat, w.lon);
+            prev = w;
+        }
+        return total;
+    }
+
+    function computeRemainingNm(acLat, acLon) {
+        const pts = [];
+        for (const w of currentWaypoints || []) {
+            if (isValidCoord(w.lat, w.lon)) pts.push(w);
+        }
+        if (pts.length < 2) return 0;
+        let total = 0;
+        for (let i = 1; i < pts.length; i++) {
+            total += calcDistance(pts[i - 1].lat, pts[i - 1].lon, pts[i].lat, pts[i].lon);
+        }
+        if (!(Math.abs(acLat) > 0.001 && Math.abs(acLon) > 0.001)) return total;
+        let bestDistSq = Infinity;
+        let bestProgress = 0;
+        let cum = 0;
+        const cosLat = Math.cos(acLat * Math.PI / 180);
+        for (let i = 1; i < pts.length; i++) {
+            const a = pts[i - 1];
+            const b = pts[i];
+            const segLen = calcDistance(a.lat, a.lon, b.lat, b.lon);
+            const ax = (a.lon - acLon) * 60 * cosLat;
+            const ay = (a.lat - acLat) * 60;
+            const bx = (b.lon - acLon) * 60 * cosLat;
+            const by = (b.lat - acLat) * 60;
+            const dx = bx - ax;
+            const dy = by - ay;
+            const len2 = dx * dx + dy * dy;
+            let t = len2 > 0 ? (-ax * dx - ay * dy) / len2 : 0;
+            t = Math.max(0, Math.min(1, t));
+            const cx = ax + dx * t;
+            const cy = ay + dy * t;
+            const d2 = cx * cx + cy * cy;
+            if (d2 < bestDistSq) {
+                bestDistSq = d2;
+                bestProgress = cum + segLen * t;
+            }
+            cum += segLen;
+        }
+        return Math.max(0, total - bestProgress);
+    }
+
+    function updateTimeInfo() {
+        const flightEl = document.getElementById('statFlightTime');
+        if (!flightEl) return;
+        const etaEl = document.getElementById('statEta');
+        const remDistEl = document.getElementById('statRemainingDist');
+        const remTimeEl = document.getElementById('statRemainingTime');
+        const speed = parseFloat((document.getElementById('cruiseSpeedInput') || {}).value) || 420;
+        const routeNm = computeRouteDistanceNm();
+        if (!currentWaypoints || currentWaypoints.length < 2 || routeNm <= 0) {
+            flightEl.textContent = '–';
+            etaEl.textContent = '–';
+            remDistEl.textContent = '–';
+            remTimeEl.textContent = '–';
+            return;
+        }
+        const totalMin = routeNm / speed * 60;
+        flightEl.textContent = formatHoursMinutes(totalMin);
+        const depMin = parseDepTimeMinutes(document.getElementById('depTimeInput').value);
+        etaEl.textContent = (depMin === null) ? '–' : formatClockTime(depMin + totalMin);
+        const remNm = computeRemainingNm(_acPos.lat, _acPos.lon);
+        remDistEl.textContent = remNm.toFixed(0) + ' NM';
+        remTimeEl.textContent = formatHoursMinutes(remNm / speed * 60);
+    }
+
+    function setDepTimeNow() {
+        const d = new Date();
+        const el = document.getElementById('depTimeInput');
+        if (el) el.value = String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+        updateTimeInfo();
+    }
+
+    async function syncSimTime() {
+        try {
+            const resp = await fetch(apiBaseUrl() + '/aircraft');
+            const data = await resp.json();
+            if (data && typeof data.sim_time === 'number' && isFinite(data.sim_time)) {
+                const sec = ((data.sim_time % 86400) + 86400) % 86400;
+                const h = Math.floor(sec / 3600);
+                const m = Math.floor((sec % 3600) / 60);
+                const el = document.getElementById('depTimeInput');
+                if (el) el.value = String(h).padStart(2, '0') + ':' + String(m).padStart(2, '0');
+                updateTimeInfo();
+            } else {
+                showToast(t('simTimeUnavailable'), 'error');
+            }
+        } catch (e) {
+            showToast(t('simTimeUnavailable'), 'error');
+        }
+    }
+
+    async function queryRoute() {
+        console.log('[FlightMap] queryRoute() called');
+        if (_loading) { console.log('[FlightMap] queryRoute: already loading'); return; }
+        const dep = document.getElementById('depAirport').value.trim().toUpperCase();
+        const arr = document.getElementById('arrAirport').value.trim().toUpperCase();
+        console.log('[FlightMap] queryRoute: dep=' + dep + ' arr=' + arr);
+        if (!dep || !arr || dep.length!==4 || arr.length!==4) {
+            showToast(t('invalidIcao'), 'error');
+            return;
+        }
+
+        _loading = true;
+        try {
+            await loadAirportData(dep, arr);
+
+            const rwyDep = document.getElementById('depRwy').value;
+            const rwyArr = document.getElementById('arrRwy').value;
+            const routeType = 'high';
+            let sid = document.getElementById('sidSelect').value;
+            let star = document.getElementById('starSelect').value;
+            let app = document.getElementById('appSelect').value;
+            let appTrans = document.getElementById('appTrans').value;
+            if (!sid) sid = 'DEFAULT';
+            if (!star) star = 'DEFAULT';
+            if (!app) app = '';
+            if (!appTrans) appTrans = '';
+
+            const navApi = window.navApi;
+            if (navApi) {
+                // CEF 原生桥接模式
+                var routeParams = {
+                    dep: dep, arr: arr, sid: sid, star: star,
+                    rwy_dep: rwyDep, rwy_arr: rwyArr, route_type: routeType
+                };
+                if (app) routeParams.app = app;
+                if (appTrans) routeParams.app_trans = appTrans;
+                const routeData = await navApi.findRoute(routeParams);
+                currentWaypoints = routeData.waypoints || [];
+            } else {
+                // HTTP 回退模式
+                let routeUrl = `${API_BASE}/route?dep=${dep}&arr=${arr}&sid=${sid}&star=${star}&rwy_dep=${rwyDep}&rwy_arr=${rwyArr}&route_type=${encodeURIComponent(routeType)}`;
+                if (app) routeUrl += `&app=${encodeURIComponent(app)}`;
+                if (appTrans) routeUrl += `&app_trans=${encodeURIComponent(appTrans)}`;
+
+                const routeResp = await fetch(routeUrl);
+                if (!routeResp.ok) {
+                    const err = await routeResp.json();
+                    showToast(t('routeFailed') + (err.error || t('unknownError')), 'error');
+                    return;
+                }
+                const routeData = await routeResp.json();
+                currentWaypoints = routeData.waypoints || [];
+            }
+            renderTable();
+            renderFlightPlan(dep, arr, sid, star, app, appTrans);
+            renderLegTable();
+            
+            document.getElementById('flightPlanCard').style.display = 'block';
+            document.getElementById('legCard').style.display = 'block';
+            document.getElementById('mapCard').style.display = 'block';
+            setTimeout(() => renderMap(), 50); // 确保卡片显示后再初始化地图
+            showToast(t('routeSuccess').replace('{n}', currentWaypoints.length), 'success');
+        } catch (e) {
+            showToast(t('networkError') + e.message, 'error');
+        } finally {
+            _loading = false;
+        }
+    }
+
+    // ========== 进近/过渡下拉框 ==========
+    function refreshAppOptions() {
+        if (!arrData) return;
+        const rwy = document.getElementById('arrRwy').value;
+        const prev = document.getElementById('appSelect').value;
+        let apps = arrData.approaches[rwy] || [];
+        if (!apps.length) {
+            // 模糊匹配：按跑道号匹配（如 RW36B 匹配 I36LY, I36LZ 等）
+            const rwyNum = rwy.replace('RW','').replace(/[LCRB]/g,'');
+            apps = [...new Set(Object.values(arrData.approaches).flat())].filter(a => {
+                const m = a.match(/^[A-Z](\d+)[LCR]?/);
+                return m && m[1] === rwyNum;
+            });
+        }
+        apps = [...new Set(apps)];
+        rebuildSelect('appSelect', apps, prev);
+        refreshAppTransOptions();
+    }
+
+    function refreshAppTransOptions() {
+        if (!arrData) return;
+        const appName = document.getElementById('appSelect').value;
+        const sel = document.getElementById('appTrans');
+        const prev = sel.value;
+        const trans = appName && arrData.app_transitions ? (arrData.app_transitions[appName] || []) : [];
+        sel.innerHTML = '<option value="">' + escapeHtml(t('appTransNone')) + '</option>' +
+            trans.map(v => `<option value="${escapeHtml(v)}">${escapeHtml(v)}</option>`).join('');
+        if (prev && trans.includes(prev)) {
+            sel.value = prev;
+        } else if (prev === '' && appTransManual) {
+            sel.value = '';
+        } else if (trans.length) {
+            sel.value = trans[0];
+        } else {
+            sel.value = '';
+        }
+    }
+
+    function onDepRwyChange() {
+        depRwyManual = true;
+        refreshSidOptions();
+        queryRoute();
+    }
+
+    function onArrRwyChange() {
+        arrRwyManual = true;
+        appTransManual = false;
+        refreshStarOptions();
+        refreshAppOptions();
+        queryRoute();
+    }
+
+    function onSidChange() {
+        queryRoute();
+    }
+
+    function onStarChange() {
+        queryRoute();
+    }
+
+    function onAppChange() {
+        appTransManual = false;
+        refreshAppTransOptions();
+        queryRoute();
+    }
+
+    function onAppTransChange() {
+        appTransManual = true;
+        queryRoute();
+    }
+
+    // 判断坐标是否有效（非零且可用）
+    function isValidCoord(lat, lon) {
+        return lat && lon && Math.abs(lat) > 0.01 && Math.abs(lon) > 0.01;
+    }
+
+    // ========== 渲染航路点表格 ==========
+    function renderTable() {
+        const tbody = document.getElementById('waypointTable');
+        tbody.innerHTML = '';
+        if (!currentWaypoints || currentWaypoints.length === 0) {
+            tbody.innerHTML = '<tr><td colspan="8" style="text-align:center;color:var(--text-muted);padding:36px;">' + t('noRouteData') + '</td></tr>';
+            document.getElementById('wpCount').textContent = '0';
+            document.getElementById('totalNm').textContent = '0.0';
+            document.getElementById('totalKm').textContent = '0.0';
+            updateTimeInfo();
+            return;
+        }
+        let total = 0;
+        currentWaypoints.forEach((wp, idx) => {
+            let segDist = 0;
+            if (idx > 0) {
+                const prev = currentWaypoints[idx-1];
+                if (isValidCoord(prev.lat, prev.lon) && isValidCoord(wp.lat, wp.lon)) {
+                    segDist = calcDistance(prev.lat, prev.lon, wp.lat, wp.lon);
+                    total += segDist;
+                }
+            }
+            const info = getTypeInfo(wp.type);
+            const tr = document.createElement('tr');
+            tr.innerHTML = `
+                <td>${idx+1}</td>
+                <td><b>${wp.name}</b></td>
+                <td><span class="type-tag ${info.cls}">${info.label}</span></td>
+                <td>${wp.airway || '-'}</td>
+                <td>${wp.lat ? wp.lat.toFixed(6) : '—'}</td>
+                <td>${wp.lon ? wp.lon.toFixed(6) : '—'}</td>
+                <td>${(idx===0||segDist===0)?'-':segDist.toFixed(2)}</td>
+                <td>${total.toFixed(2)}</td>
+            `;
+            tbody.appendChild(tr);
+        });
+        document.getElementById('wpCount').textContent = currentWaypoints.length;
+        document.getElementById('totalNm').textContent = total.toFixed(1);
+        document.getElementById('totalKm').textContent = (total * 1.852).toFixed(1);
+        updateTimeInfo();
+    }
+
+    // ========== 飞行计划文本 ==========
+    let routeCtx = { dep: '', arr: '', sid: '', star: '', depRwy: null, arrRwy: null };
+
+    function normRwyDesignator(v) {
+        if (!v || v === 'default' || v === 'DEFAULT') return '';
+        return String(v).replace(/^RW/i, '');
+    }
+
+    function buildRouteString(includeAirports) {
+        const tokens = [];
+        const dep = (routeCtx.dep || document.getElementById('depAirport').value || '').trim().toUpperCase();
+        const arr = (routeCtx.arr || document.getElementById('arrAirport').value || '').trim().toUpperCase();
+        const depRwyRaw = (routeCtx.depRwy !== null && routeCtx.depRwy !== undefined)
+            ? routeCtx.depRwy : document.getElementById('depRwy').value;
+        const arrRwyRaw = (routeCtx.arrRwy !== null && routeCtx.arrRwy !== undefined)
+            ? routeCtx.arrRwy : document.getElementById('arrRwy').value;
+        const depRwy = normRwyDesignator(depRwyRaw);
+        const arrRwy = normRwyDesignator(arrRwyRaw);
+        let sid = routeCtx.sid || document.getElementById('sidSelect').value || '';
+        if (sid === 'DEFAULT') sid = '';
+        let star = routeCtx.star || document.getElementById('starSelect').value || '';
+        if (star === 'DEFAULT') star = '';
+        if (!sid) {
+            const s = currentWaypoints.find(w => w.section === 'SID' && w.airway && w.airway !== 'SID');
+            if (s) sid = s.airway;
+        }
+        if (!star) {
+            const s = currentWaypoints.find(w => w.section === 'STAR' && w.airway && w.airway !== 'STAR');
+            if (s) star = s.airway;
+        }
+        const depToken = dep + (depRwy ? '/' + depRwy : '');
+        const arrToken = arr + (arrRwy ? '/' + arrRwy : '');
+        if (includeAirports && depToken) tokens.push(depToken);
+        if (sid) tokens.push(sid);
+        let enr = currentWaypoints.filter(w => w.section === 'ENR');
+        if (!enr.length) {
+            enr = currentWaypoints.filter(w => w.type !== '1' &&
+                w.section !== 'SID' && w.section !== 'STAR' && w.section !== 'APP');
+        }
+        if (enr.length) {
+            tokens.push(enr[0].name);
+            let curAirway = null;
+            let lastFix = null;
+            const flush = () => {
+                if (!lastFix) return;
+                if (curAirway && curAirway !== 'DRCT' && curAirway !== 'ADEP' && curAirway !== 'ADES') {
+                    tokens.push(curAirway);
+                }
+                tokens.push(lastFix);
+                curAirway = null;
+                lastFix = null;
+            };
+            for (let i = 1; i < enr.length; i++) {
+                const aw = enr[i].airway || 'DRCT';
+                if (curAirway === null) {
+                    curAirway = aw;
+                    lastFix = enr[i].name;
+                } else if (aw === curAirway) {
+                    lastFix = enr[i].name;
+                } else {
+                    flush();
+                    curAirway = aw;
+                    lastFix = enr[i].name;
+                }
+            }
+            flush();
+        }
+        if (star) tokens.push(star);
+        if (includeAirports && arrToken) tokens.push(arrToken);
+        return tokens.join(' ');
+    }
+
+    function renderFlightPlan(dep, arr, sid, star, app, appTrans, depRwy, arrRwy) {
+        routeCtx = {
+            dep: dep || '', arr: arr || '',
+            sid: (sid && sid !== 'DEFAULT') ? sid : '',
+            star: (star && star !== 'DEFAULT') ? star : '',
+            depRwy: (depRwy !== undefined && depRwy !== '') ? depRwy : null,
+            arrRwy: (arrRwy !== undefined && arrRwy !== '') ? arrRwy : null
+        };
+        const el = document.getElementById('flightPlanText');
+        if (!currentWaypoints || currentWaypoints.length < 2) {
+            el.textContent = t('noRoute');
+            return;
+        }
+        el.textContent = buildRouteString(true);
+    }
+
+    async function copyRouteString() {
+        const text = buildRouteString(false);
+        if (!text) return;
+        try {
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+                await navigator.clipboard.writeText(text);
+            } else {
+                const ta = document.createElement('textarea');
+                ta.value = text;
+                document.body.appendChild(ta);
+                ta.select();
+                document.execCommand('copy');
+                document.body.removeChild(ta);
+            }
+            showToast(t('copied'), 'success');
+        } catch (e) {
+            showToast(t('copyFailed'), 'error');
+        }
+    }
+
+    // ========== 航段明细 ==========
+    function renderLegTable() {
+        const tbody = document.getElementById('legTable');
+        tbody.innerHTML = '';
+        if (!currentWaypoints || currentWaypoints.length < 2) {
+            tbody.innerHTML = '<tr><td colspan="5" style="text-align:center;color:var(--text-muted);padding:20px;">' + t('noLegData') + '</td></tr>';
+            return;
+        }
+        let segIdx = 0;
+        for (let i = 0; i < currentWaypoints.length - 1; i++) {
+            const from = currentWaypoints[i];
+            const to = currentWaypoints[i+1];
+            segIdx++;
+            let dist = 0;
+            if (isValidCoord(from.lat, from.lon) && isValidCoord(to.lat, to.lon)) {
+                dist = calcDistance(from.lat, from.lon, to.lat, to.lon);
+            }
+            // 确定航路显示名
+            let legAirway = to.airway || from.airway || 'DRCT';
+            if (legAirway === 'ADEP' || legAirway === 'SID') legAirway = 'DCT';
+            if (legAirway === 'ADES') legAirway = 'DCT';
+
+            const tr = document.createElement('tr');
+            tr.innerHTML = `
+                <td>${segIdx}</td>
+                <td><b>${from.name}</b></td>
+                <td><b>${to.name}</b></td>
+                <td>${legAirway}</td>
+                <td>${dist > 0 ? dist.toFixed(2) : '-'}</td>
+            `;
+            tbody.appendChild(tr);
+        }
+    }
+
+    // ========== 导出 .fms ==========
+    async function exportFms() {
+        if (!currentWaypoints || currentWaypoints.length === 0) {
+            showToast(t('needRoute'), 'error');
+            return;
+        }
+        const dep = document.getElementById('depAirport').value.trim().toUpperCase() || 'ZZZZ';
+        const arr = document.getElementById('arrAirport').value.trim().toUpperCase() || 'ZZZZ';
+        const cycle = document.getElementById('cycleDisplay').textContent || '2606';
+        const depRwy = document.getElementById('depRwy').value || '';
+        const arrRwy = document.getElementById('arrRwy').value || '';
+        const sid = document.getElementById('sidSelect').value || '';
+        const star = document.getElementById('starSelect').value || '';
+
+        const payload = { waypoints: currentWaypoints, dep, arr, cycle, dep_rwy: depRwy, arr_rwy: arrRwy, sid, star };
+        try {
+            const navApi = window.navApi;
+            if (navApi) {
+                // CEF 原生桥接模式：FMS 文件直接写入 X-Plane 目录
+                const result = await navApi.exportFms(payload);
+                if (result.success) {
+                    showToast(t('fmsExported') + (result.path || ''), 'success');
+                } else {
+                    showToast(t('exportFailed') + (result.error || t('unknownError')), 'error');
+                }
+            } else {
+                // HTTP 回退模式：下载 FMS 文件
+                const response = await fetch(`${API_BASE}/export_fms`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
+                });
+                if (!response.ok) {
+                    let errMsg = '';
+                    try { const err = await response.json(); errMsg = err.error || ''; }
+                    catch (_) { errMsg = `HTTP ${response.status}`; }
+                    showToast(t('exportFailed') + errMsg, 'error');
+                    return;
+                }
+                const blob = await response.blob();
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = `${dep}${arr}01.fms`;
+                document.body.appendChild(a);
+                a.click();
+                document.body.removeChild(a);
+                URL.revokeObjectURL(url);
+                showToast(t('exportOk'), 'success');
+            }
+        } catch (e) {
+            showToast(t('exportFailed') + e.message, 'error');
+        }
+    }
+
+    // ========== 导入I1100 / .fms（本地，不依赖后端） ==========
+    function escapeHtml(s) {
+        return String(s).replace(/[&<>"']/g, c => ({
+            '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+        }[c]));
+    }
+
+    function importRoute() {
+        const text = document.getElementById('importText').value.trim();
+        if (!text) { showToast(t('pasteRoute'), 'error'); return; }
+        const lines = text.split(/\r?\n/);
+        const waypoints = [];
+        let dep = '', arr = '', sid = '', star = '', depRwy = '', arrRwy = '';
+        for (const rawLine of lines) {
+            const line = rawLine.trim();
+            if (!line) continue;
+            const parts = line.split(/\s+/);
+            if (parts[0] === 'ADEP' && parts[1]) { dep = parts[1].toUpperCase(); continue; }
+            if (parts[0] === 'ADES' && parts[1]) { arr = parts[1].toUpperCase(); continue; }
+            if (parts[0] === 'DEPRWY' && parts[1]) { depRwy = parts[1]; continue; }
+            if (parts[0] === 'DESRWY' && parts[1]) { arrRwy = parts[1]; continue; }
+            if (parts[0] === 'SID' && parts[1]) { sid = parts[1]; continue; }
+            if (parts[0] === 'STAR' && parts[1]) { star = parts[1]; continue; }
+            if (parts.length >= 6 && /^\d+$/.test(parts[0])) {
+                const lat = parseFloat(parts[4]);
+                const lon = parseFloat(parts[5]);
+                if (!isFinite(lat) || !isFinite(lon)) continue;
+                waypoints.push({
+                    type: parts[0],
+                    name: parts[1],
+                    airway: parts[2],
+                    lat: lat,
+                    lon: lon
+                });
+            }
+        }
+        if (waypoints.length === 0) {
+            showToast(t('noValidWaypoints'), 'error');
+            return;
+        }
+        currentWaypoints = waypoints;
+        if (dep) document.getElementById('depAirport').value = dep;
+        if (arr) document.getElementById('arrAirport').value = arr;
+        const depText = dep || document.getElementById('depAirport').value.trim().toUpperCase();
+        const arrText = arr || document.getElementById('arrAirport').value.trim().toUpperCase();
+
+        renderTable();
+        renderFlightPlan(depText, arrText, sid, star, '', '', depRwy, arrRwy);
+        renderLegTable();
+        document.getElementById('flightPlanCard').style.display = 'block';
+        document.getElementById('legCard').style.display = 'block';
+        document.getElementById('mapCard').style.display = 'block';
+        setTimeout(() => renderMap(), 50);
+        showToast(t('importedCount').replace('{n}', waypoints.length), 'success');
+    }
+
+    // ========== 读取 X-Plane Output/FMS plans 目录 ==========
+    async function loadFmsList() {
+        try {
+            const resp = await fetch(`${API_BASE}/fms_list`);
+            const data = await resp.json();
+            if (!resp.ok || !data.success) {
+                showToast(t('fmsListFailed'), 'error');
+                return;
+            }
+            const files = data.files || [];
+            if (!files.length) {
+                showToast(t('noFmsFiles'), 'error');
+                return;
+            }
+            const sel = document.getElementById('fmsFileSelect');
+            sel.innerHTML = '<option value="">' + escapeHtml(t('fmsSelectPrompt')) + '</option>' +
+                files.map(f => `<option value="${escapeHtml(f)}">${escapeHtml(f)}</option>`).join('');
+            sel.style.display = 'inline-block';
+            sel.value = '';
+            showToast(t('foundFmsFiles').replace('{n}', files.length), 'success');
+        } catch (e) {
+            showToast(t('fmsListFailed') + ': ' + e.message, 'error');
+        }
+    }
+
+    async function onFmsFileSelected() {
+        const sel = document.getElementById('fmsFileSelect');
+        const name = sel.value;
+        if (!name) return;
+        try {
+            const resp = await fetch(`${API_BASE}/fms_read?file=${encodeURIComponent(name)}`);
+            const data = await resp.json();
+            if (!resp.ok || !data.success) {
+                showToast(t('readFailed') + (data.error || ''), 'error');
+                return;
+            }
+            document.getElementById('importText').value = data.content || '';
+            importRoute();
+        } catch (e) {
+            showToast(t('readFailed') + e.message, 'error');
+        }
+    }
+
+    function toggleImport() {
+        const area = document.getElementById('importArea');
+        area.style.display = area.style.display === 'none' ? 'block' : 'none';
+    }
+
+    // ========== 离线矢量叠加层（按视窗分块加载，降低解析与渲染开销） ==========
+    let _geoManifest = null;
+    let _geoManifestPromise = null;
+    let _geoCellLayers = new Map();
+    let _geoPending = new Set();
+    let _geoEpoch = 0;
+    let _geoUpdateTimer = null;
+    let _geoTileMode = null;
+
+    const PLACE_LANG_BY_ISO = {
+        CN: 'name_zh', TW: 'name_zh', HK: 'name_zh', MO: 'name_zh',
+        JP: 'name_ja', KR: 'name_ko', KP: 'name_ko',
+        RU: 'name_ru', BY: 'name_ru', KZ: 'name_ru', KG: 'name_ru',
+        TJ: 'name_ru', UZ: 'name_ru', TM: 'name_ru',
+        DE: 'name_de', AT: 'name_de', LI: 'name_de',
+        FR: 'name_fr', MC: 'name_fr', SN: 'name_fr', CI: 'name_fr', ML: 'name_fr',
+        BF: 'name_fr', NE: 'name_fr', TG: 'name_fr', BJ: 'name_fr', CM: 'name_fr',
+        CF: 'name_fr', GA: 'name_fr', CG: 'name_fr', CD: 'name_fr', DJ: 'name_fr',
+        MG: 'name_fr', HT: 'name_fr', BE: 'name_fr',
+        ES: 'name_es', MX: 'name_es', AR: 'name_es', CO: 'name_es', PE: 'name_es',
+        VE: 'name_es', CL: 'name_es', EC: 'name_es', GT: 'name_es', CU: 'name_es',
+        BO: 'name_es', DO: 'name_es', HN: 'name_es', PY: 'name_es', SV: 'name_es',
+        NI: 'name_es', CR: 'name_es', PA: 'name_es', UY: 'name_es', GQ: 'name_es', PR: 'name_es',
+        PT: 'name_pt', BR: 'name_pt', AO: 'name_pt', MZ: 'name_pt', CV: 'name_pt',
+        GW: 'name_pt', ST: 'name_pt', TL: 'name_pt',
+        IT: 'name_it', SM: 'name_it', VA: 'name_it',
+        NL: 'name_nl', SR: 'name_nl', PL: 'name_pl', SE: 'name_sv',
+        TR: 'name_tr', VN: 'name_vi', ID: 'name_id', IN: 'name_hi',
+        GR: 'name_el', CY: 'name_el', HU: 'name_hu',
+        EG: 'name_ar', SA: 'name_ar', AE: 'name_ar', QA: 'name_ar', KW: 'name_ar',
+        BH: 'name_ar', OM: 'name_ar', JO: 'name_ar', LB: 'name_ar', SY: 'name_ar',
+        IQ: 'name_ar', YE: 'name_ar', LY: 'name_ar', TN: 'name_ar', DZ: 'name_ar',
+        MA: 'name_ar', SD: 'name_ar', MR: 'name_ar', SO: 'name_ar', PS: 'name_ar', EH: 'name_ar'
+    };
+
+    function populatedPlaceLabel(p) {
+        const en = String(p.name_en || p.NAME || '').trim();
+        const iso = String(p.ISO_A2 || '').toUpperCase();
+        const field = PLACE_LANG_BY_ISO[iso];
+        let local = field && p[field] ? String(p[field]).trim() : '';
+        if (!local) local = String(p.NAME || p.name || '').trim();
+        if (!local) return en;
+        if (!en || local.toLowerCase() === en.toLowerCase()) return local;
+        return local + ' ' + en;
+    }
+
+    const GEO_OVERLAY_SPECS = [
+        {
+            file: 'water.geojson', minZoom: 4,
+            options: {
+                pane: 'geoPane', interactive: false,
+                style: { color: '#1a3a52', weight: 0.5, fillColor: '#102434', fillOpacity: 0.8 }
+            }
+        },
+        {
+            file: 'lakes.geojson', minZoom: 4,
+            options: {
+                pane: 'geoPane', interactive: false,
+                style: { color: '#1d3c54', weight: 0.5, fillColor: '#102434', fillOpacity: 0.8 }
+            }
+        },
+        {
+            file: 'rivers.geojson', minZoom: 4,
+            options: {
+                pane: 'geoPane', interactive: false,
+                style: { color: '#1e4a68', weight: 1.2, opacity: 0.7 }
+            }
+        },
+        {
+            file: 'parks.geojson', minZoom: 5,
+            options: {
+                pane: 'geoPane', interactive: false,
+                style: { color: 'none', fillColor: '#24401e', fillOpacity: 0.45 }
+            }
+        },
+        {
+            file: 'buildings.geojson', minZoom: 10,
+            options: {
+                pane: 'geoPane', interactive: false,
+                style: { color: '#3d444c', weight: 0.5, fillColor: '#30363d', fillOpacity: 0.45 }
+            }
+        },
+        {
+            file: 'airport_layout.geojson', minZoom: 10,
+            options: {
+                pane: 'geoPane', interactive: false,
+                style: function (f) {
+                    const geom = f.geometry ? f.geometry.type : '';
+                    if (geom === 'Polygon' || geom === 'MultiPolygon') {
+                        return { color: '#4a5058', weight: 0.6, opacity: 0.85, fillColor: '#363b41', fillOpacity: 0.65 };
+                    }
+                    return { color: '#7f8a94', weight: 1, opacity: 0.85, fill: false };
+                }
+            }
+        },
+        {
+            file: 'airport_taxiways.geojson', minZoom: 14,
+            options: {
+                pane: 'geoPane', interactive: false,
+                style: { color: '#ffcf66', weight: 1.2, opacity: 0.9 }
+            }
+        },
+        {
+            file: 'runways.geojson', minZoom: 8,
+            options: {
+                pane: 'geoPane', interactive: false,
+                style: { color: '#c8d6e5', weight: 1.6, opacity: 0.9 }
+            }
+        },
+        {
+            file: 'roads.geojson', minZoom: 5,
+            options: {
+                pane: 'geoPane', interactive: false,
+                style: function (f) {
+                    const t = String((f.properties && f.properties.type) || '').toLowerCase();
+                    if (t.indexOf('highway') >= 0 || t.indexOf('express') >= 0) {
+                        return { color: '#8a8f95', weight: 1.8, opacity: 0.6 };
+                    }
+                    if (t.indexOf('major') >= 0) {
+                        return { color: '#7a7f85', weight: 1.2, opacity: 0.55 };
+                    }
+                    return { color: '#666b70', weight: 0.9, opacity: 0.5 };
+                }
+            }
+        },
+        {
+            file: 'railroads.geojson', minZoom: 7,
+            options: {
+                pane: 'geoPane', interactive: false,
+                style: { color: '#4a5560', weight: 1, opacity: 0.5, dashArray: '6 4' }
+            }
+        },
+        {
+            file: 'borders.geojson', minZoom: 3,
+            options: {
+                pane: 'geoPane', interactive: false,
+                style: { color: '#6b7f93', weight: 0.8, opacity: 0.5, dashArray: '3 3' }
+            }
+        },
+        {
+            file: 'province_borders.geojson', minZoom: 5,
+            options: {
+                pane: 'geoPane', interactive: false,
+                style: { color: '#384652', weight: 0.7, opacity: 0.5, dashArray: '2 4' }
+            }
+        },
+        {
+            file: 'airports.geojson', minZoom: 5,
+            options: {
+                pane: 'geoPane',
+                pointToLayer: (f, ll) => L.circleMarker(ll, {
+                    pane: 'geoPane', radius: 3, color: '#4da3ff', weight: 1,
+                    fillColor: '#4da3ff', fillOpacity: 0.5
+                }),
+                onEachFeature: (f, layer) => {
+                    const p = f.properties || {};
+                    const label = [p.icao, p.name].filter(Boolean).join(' ');
+                    if (label) layer.bindTooltip(escapeHtml(label), {
+                        permanent: true, direction: 'right',
+                        className: 'xp-tooltip xp-label-airport-geo', offset: [4, 0]
+                    });
+                }
+            }
+        },
+        {
+            file: 'places.geojson', minZoom: 6,
+            options: {
+                pane: 'geoPane',
+                pointToLayer: (f, ll) => L.circleMarker(ll, {
+                    pane: 'geoPane', radius: 2, color: '#8ba3bf', weight: 1,
+                    fillColor: '#8ba3bf', fillOpacity: 0.35
+                }),
+                onEachFeature: (f, layer) => {
+                    const p = f.properties || {};
+                    if (p.name) layer.bindTooltip(escapeHtml(p.name), {
+                        direction: 'right', className: 'xp-tooltip xp-label-waypoint'
+                    });
+                }
+            }
+        },
+        {
+            file: 'populated_places.geojson', minZoom: 4,
+            options: {
+                pane: 'geoPane',
+                pointToLayer: (f, ll) => L.circleMarker(ll, {
+                    pane: 'geoPane', radius: 2.5, color: '#a7b9cc', weight: 1,
+                    fillColor: '#a7b9cc', fillOpacity: 0.45
+                }),
+                onEachFeature: (f, layer) => {
+                    const p = f.properties || {};
+                    const name = populatedPlaceLabel(p);
+                    if (name) {
+                        const fc = String(p.FEATURECLA || p.featurecla || '');
+                        const isCountryCap = Number(p.ADM0CAP) === 1 || /^Admin-0 capital/i.test(fc);
+                        const isProvCap = !isCountryCap && /capital/i.test(fc);
+                        const cls = 'xp-tooltip xp-label-city ' +
+                            (isCountryCap ? 'xp-label-capital' :
+                             isProvCap ? 'xp-label-provcap' : 'xp-label-town');
+                        layer.bindTooltip(escapeHtml(name), {
+                            permanent: true, direction: 'right',
+                            className: cls, offset: [4, 0]
+                        });
+                    }
+                }
+            }
+        },
+        {
+            file: 'runway_labels.geojson', minZoom: 10,
+            options: {
+                pane: 'geoPane',
+                pointToLayer: (f, ll) => L.circleMarker(ll, {
+                    pane: 'geoPane', radius: 0.5, opacity: 0, fillOpacity: 0, interactive: false
+                }),
+                onEachFeature: (f, layer) => {
+                    const p = f.properties || {};
+                    if (p.name) layer.bindTooltip(escapeHtml(p.name), {
+                        permanent: true, direction: 'center',
+                        className: 'xp-tooltip xp-label-rwy', offset: [0, 0]
+                    });
+                }
+            }
+        },
+        {
+            file: 'taxiway_labels.geojson', minZoom: 14,
+            options: {
+                pane: 'geoPane',
+                pointToLayer: (f, ll) => L.circleMarker(ll, {
+                    pane: 'geoPane', radius: 0.5, opacity: 0, fillOpacity: 0, interactive: false
+                }),
+                onEachFeature: (f, layer) => {
+                    const p = f.properties || {};
+                    if (p.name) layer.bindTooltip(escapeHtml(p.name), {
+                        permanent: true, direction: 'center',
+                        className: 'xp-tooltip xp-label-taxi', offset: [0, 0]
+                    });
+                }
+            }
+        },
+        {
+            file: 'gate_labels.geojson', minZoom: 15,
+            options: {
+                pane: 'geoPane',
+                pointToLayer: (f, ll) => L.circleMarker(ll, {
+                    pane: 'geoPane', radius: 0.5, opacity: 0, fillOpacity: 0, interactive: false
+                }),
+                onEachFeature: (f, layer) => {
+                    const p = f.properties || {};
+                    if (p.name) layer.bindTooltip(escapeHtml(p.name), {
+                        permanent: true, direction: 'center',
+                        className: 'xp-tooltip xp-label-gate', offset: [0, 0]
+                    });
+                }
+            }
+        },
+        {
+            file: 'coastline.geojson', minZoom: 3,
+            options: {
+                pane: 'geoPane', interactive: false,
+                style: { color: '#3b5a70', weight: 0.8, opacity: 0.7, fill: false }
+            }
+        },
+        {
+            file: 'minor_coastlines.geojson', minZoom: 4,
+            options: {
+                pane: 'geoPane', interactive: false,
+                style: { color: '#3b5a70', weight: 0.6, opacity: 0.6, fill: false }
+            }
+        },
+        {
+            file: 'minor_islands.geojson', minZoom: 4,
+            options: {
+                pane: 'geoPane', interactive: false,
+                style: { color: '#394650', weight: 0.4, opacity: 0.7, fillColor: '#252b31', fillOpacity: 0.75 }
+            }
+        },
+        {
+            file: 'glaciers.geojson', minZoom: 5,
+            options: {
+                pane: 'geoPane', interactive: false,
+                style: { color: 'none', fillColor: '#9fc4d6', fillOpacity: 0.25 }
+            }
+        },
+        {
+            file: 'ne_airports.geojson', minZoom: 5,
+            options: {
+                pane: 'geoPane',
+                pointToLayer: (f, ll) => L.circleMarker(ll, {
+                    pane: 'geoPane', radius: 2, color: '#66c2ff', weight: 1,
+                    fillColor: '#66c2ff', fillOpacity: 0.3
+                }),
+                onEachFeature: (f, layer) => {
+                    const p = f.properties || {};
+                    const label = [(p.iata_code || ''), p.name || ''].filter(Boolean).join(' ');
+                    if (label) layer.bindTooltip(escapeHtml(label), {
+                        direction: 'top', className: 'xp-tooltip xp-label-waypoint'
+                    });
+                }
+            }
+        },
+        {
+            file: 'ports.geojson', minZoom: 6,
+            options: {
+                pane: 'geoPane',
+                pointToLayer: (f, ll) => L.circleMarker(ll, {
+                    pane: 'geoPane', radius: 2, color: '#ffcf66', weight: 1,
+                    fillColor: '#ffcf66', fillOpacity: 0.35
+                }),
+                onEachFeature: (f, layer) => {
+                    const p = f.properties || {};
+                    if (p.name) layer.bindTooltip(escapeHtml(p.name), {
+                        direction: 'top', className: 'xp-tooltip xp-label-waypoint'
+                    });
+                }
+            }
+        }
+    ];
+
+    function loadGeoManifest() {
+        if (_geoManifest) return Promise.resolve(_geoManifest);
+        if (!_geoManifestPromise) {
+            _geoManifestPromise = fetch('assets/geojson/tiles_manifest.json')
+                .then(r => r.ok ? r.json() : null)
+                .catch(() => null)
+                .then(m => { _geoManifest = m; return m; });
+        }
+        return _geoManifestPromise;
+    }
+
+    function geoVisibleCellKeys(map, cellSize) {
+        const keys = new Set();
+        const m = _geoManifest;
+        if (!m) return keys;
+        const b = map.getBounds();
+        const size = cellSize || m.cellSize || 5;
+        const ox = m.originLon || 0;
+        const oy = m.originLat || 0;
+        const x0 = Math.floor((b.getWest() - ox) / size);
+        const x1 = Math.floor((b.getEast() - ox) / size);
+        const y0 = Math.floor((b.getSouth() - oy) / size);
+        const y1 = Math.floor((b.getNorth() - oy) / size);
+        for (let x = x0; x <= x1; x++) {
+            for (let y = y0; y <= y1; y++) keys.add(x + '_' + y);
+        }
+        return keys;
+    }
+
+    function loadGeoTile(spec, cell, key, map, epoch, tileDir) {
+        _geoPending.add(key);
+        const layerName = spec.file.replace(/\.geojson$/, '');
+        const url = 'assets/geojson/' + tileDir + '/' + layerName + '/' + cell + '.json';
+        fetch(url).then(r => r.ok ? r.json() : null).then(data => {
+            if (epoch !== _geoEpoch || _map !== map) return;
+            _geoPending.delete(key);
+            if (!data || !data.features || !data.features.length) return;
+            if (!_geoCellLayers.has(key)) {
+                const layer = L.geoJSON(data, spec.options).addTo(map);
+                _geoCellLayers.set(key, { layer: layer, cell: cell, spec: spec });
+            }
+        }).catch(() => { _geoPending.delete(key); });
+    }
+
+    function updateGeoOverlayCells(map, epoch) {
+        if (!map || !_geoManifest || epoch !== _geoEpoch || _map !== map) return;
+        const zoom = map.getZoom();
+        const useCoarse = zoom < 7;
+        const mode = useCoarse ? 'coarse' : 'fine';
+        if (_geoTileMode !== mode) {
+            _geoCellLayers.forEach(rec => {
+                if (map.hasLayer(rec.layer)) map.removeLayer(rec.layer);
+            });
+            _geoCellLayers = new Map();
+            _geoPending = new Set();
+            _geoTileMode = mode;
+        }
+        const tileDir = useCoarse ? 'tiled_coarse' : 'tiled';
+        const cellSize = useCoarse ? (_geoManifest.coarseCellSize || 20) : (_geoManifest.cellSize || 5);
+        const layerCellSource = useCoarse ? _geoManifest.coarseLayers : _geoManifest.layers;
+        const visible = geoVisibleCellKeys(map, cellSize);
+        _geoCellLayers.forEach((rec, key) => {
+            if (!visible.has(rec.cell) || zoom < rec.spec.minZoom) {
+                if (map.hasLayer(rec.layer)) map.removeLayer(rec.layer);
+                _geoCellLayers.delete(key);
+            }
+        });
+        for (const spec of GEO_OVERLAY_SPECS) {
+            if (zoom < spec.minZoom) continue;
+            const cells = layerCellSource && layerCellSource[spec.file];
+            if (!cells || !cells.length) continue;
+            if (!spec._cellSets) spec._cellSets = {};
+            if (!spec._cellSets[mode]) spec._cellSets[mode] = new Set(cells);
+            for (const cell of visible) {
+                if (!spec._cellSets[mode].has(cell)) continue;
+                const key = mode + '|' + spec.file + '|' + cell;
+                if (_geoCellLayers.has(key) || _geoPending.has(key)) continue;
+                loadGeoTile(spec, cell, key, map, epoch, tileDir);
+            }
+        }
+    }
+
+    function scheduleGeoUpdate(map, epoch) {
+        if (_geoUpdateTimer) clearTimeout(_geoUpdateTimer);
+        _geoUpdateTimer = setTimeout(() => {
+            _geoUpdateTimer = null;
+            updateGeoOverlayCells(map, epoch);
+        }, 120);
+    }
+
+    function addOverlayLayers(map) {
+        const epoch = ++_geoEpoch;
+        _geoCellLayers = new Map();
+        _geoPending = new Set();
+        _geoTileMode = null;
+        if (_geoUpdateTimer) { clearTimeout(_geoUpdateTimer); _geoUpdateTimer = null; }
+        loadGeoManifest().then(m => {
+            if (!m || epoch !== _geoEpoch || _map !== map) return;
+            updateGeoOverlayCells(map, epoch);
+        });
+        map.on('moveend zoomend', function () { scheduleGeoUpdate(map, epoch); });
+    }
+
+    // ========== 飞行历史轨迹 ==========
+    let _historyLayer = null;
+    let _historyFetching = false;
+
+    function updateFlightHistoryLayer() {
+        if (!_map || _historyFetching) return;
+        const map = _map;
+        _historyFetching = true;
+        fetch(apiBaseUrl() + '/flight_history')
+            .then(r => r.ok ? r.json() : null)
+            .then(data => {
+                if (_map !== map) return;
+                if (!data || !data.success || !Array.isArray(data.points) || data.points.length < 2) return;
+                const pts = [];
+                let lastLat = null, lastLon = null;
+                for (const p of data.points) {
+                    if (!Array.isArray(p) || p.length < 2) continue;
+                    const lat = Number(p[0]), lon = Number(p[1]);
+                    if (!isFinite(lat) || !isFinite(lon)) continue;
+                    if (Math.abs(lat) < 0.0001 && Math.abs(lon) < 0.0001) continue;
+                    if (lastLat !== null && Math.abs(lat - lastLat) < 1e-7 && Math.abs(lon - lastLon) < 1e-7) continue;
+                    pts.push([lat, lon]);
+                    lastLat = lat;
+                    lastLon = lon;
+                }
+                if (pts.length < 2) return;
+                if (_historyLayer && map.hasLayer(_historyLayer)) {
+                    _historyLayer.setLatLngs(pts);
+                } else {
+                    _historyLayer = L.polyline(pts, {
+                        pane: 'historyPane',
+                        color: '#00e676',
+                        weight: 2,
+                        opacity: 0.85,
+                        dashArray: '8 6',
+                        lineJoin: 'round'
+                    }).addTo(map);
+                }
+            })
+            .catch(() => {})
+            .finally(() => { _historyFetching = false; });
+    }
+
+    // ========== 地图渲染 ==========
+    function renderMap() {
+        if (typeof L === 'undefined') {
+            console.warn('[FlightMap] Leaflet not loaded, skipping map render');
+            return;
+        }
+        const validPoints = (currentWaypoints || []).filter(w => isValidCoord(w.lat, w.lon));
+        const hasRoute = validPoints.length >= 2;
+
+        const mapDiv = document.getElementById('routeMap');
+        if (_map) { _map.remove(); _map = null; }
+        _aircraftMarker = null;
+        _historyLayer = null;
+
+        let minLat = 20, maxLat = 50, minLon = 95, maxLon = 125;
+        if (hasRoute) {
+            const lats = validPoints.map(w => w.lat);
+            const lons = validPoints.map(w => w.lon);
+            minLat = Math.min(...lats); maxLat = Math.max(...lats);
+            minLon = Math.min(...lons); maxLon = Math.max(...lons);
+        }
+
+        _map = L.map(mapDiv, {
+            attributionControl: false,
+            zoomControl: true,
+            preferCanvas: true,
+            minZoom: 1,
+            maxZoom: 16
+        }).setView([(minLat + maxLat) / 2, (minLon + maxLon) / 2], hasRoute ? 4 : 4);
+
+        // 矢量叠加层放在底层，航线/航点放在上层，避免被机场道面/道路覆盖
+        _map.createPane('geoPane');
+        _map.getPane('geoPane').style.zIndex = 350;
+        _map.createPane('routePane');
+        _map.getPane('routePane').style.zIndex = 450;
+        _map.createPane('historyPane');
+        _map.getPane('historyPane').style.zIndex = 430;
+
+        var transparentPng = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAAXNSR0IArs4c6QAAAARnQU1BAACxjwv8YQUAAAAJcEhZcwAADsMAAA7DAcdvqGQAAAANSURBVBhXY2BgYGAAAAAFAAGKM+MAAAAAAElFTkSuQmCC';
+
+        // 全球 z5 兜底底图：放大到缺少瓦片的区域/层级时仍显示放大的 z5 底图，避免露出黑色背景
+        L.tileLayer('assets/tiles/{z}/{x}/{y}.png', {
+            minZoom: 6,
+            maxZoom: 16,
+            maxNativeZoom: 5,
+            errorTileUrl: transparentPng
+        }).addTo(_map);
+
+        // 离线深色底图（ArcGIS World Dark Gray Base，z1-z5 全球 + 中国区域 z6-z10）
+        var tileLayer = L.tileLayer('assets/tiles/{z}/{x}/{y}.png', {
+            minZoom: 1,
+            maxZoom: 16,
+            maxNativeZoom: 10,
+            errorTileUrl: transparentPng
+        }).addTo(_map);
+
+        // 可选的高缩放细节瓦片（按区域用 tools/download_tiles.ps1 下载，z11+）
+        // 缺失的瓦片透明，下方仍是放大的 z10 底图
+        L.tileLayer('assets/tiles/{z}/{x}/{y}.png', {
+            minZoom: 11,
+            maxZoom: 16,
+            maxNativeZoom: 16,
+            errorTileUrl: transparentPng
+        }).addTo(_map);
+
+        // 可选的地名/道路标注叠加层（World_Dark_Gray_Reference，透明底，z11+ 才加载）
+        L.tileLayer('assets/tiles_ref/{z}/{x}/{y}.png', {
+            minZoom: 11,
+            maxZoom: 16,
+            maxNativeZoom: 16,
+            errorTileUrl: transparentPng
+        }).addTo(_map);
+
+        // 强制刷新地图尺寸（容器从 display:none 变为可见后必需）
+        setTimeout(function() {
+            _map.invalidateSize();
+        }, 50);
+
+        addOverlayLayers(_map);
+        updateFlightHistoryLayer();
+        // 低缩放级别隐藏矢量城市/机场常驻标注，放大后显示
+        var updateGeoLabelZoom = function () {
+            var c = _map.getContainer();
+            var z = _map.getZoom();
+            c.classList.toggle('lowzoom', z < 9);
+            c.classList.toggle('zlt6', z < 6);
+            c.classList.toggle('zlt10', z < 10);
+            c.classList.toggle('zlt14', z < 14);
+            c.classList.toggle('zlt15', z < 15);
+        };
+        _map.on('zoomend', updateGeoLabelZoom);
+        updateGeoLabelZoom();
+
+        // 提前声明航点数组，保证作用域正确
+        const routePoints = [];
+        const airportMarkers = [];
+
+        // 按钮组：定位航线 + 定位飞机
+        const ctrlBar = L.control({position:'topright'});
+        ctrlBar.onAdd = function() {
+            const container = L.DomUtil.create('div', 'leaflet-bar');
+            const btnCss = 'font-size:16px;line-height:30px;display:block;width:30px;height:30px;' +
+                'text-align:center;text-decoration:none;color:#e0e9f2;' +
+                'background:rgba(20,28,38,0.9);border:1px solid rgba(0,180,255,0.3);';
+
+            // Route button
+            const btnRoute = L.DomUtil.create('a', '', container);
+            btnRoute.href = 'javascript:void(0)';
+            btnRoute.title = t('locateRoute');
+            btnRoute.classList.add('map-ctrl-route');
+            btnRoute.innerHTML = '📍';
+            btnRoute.style.cssText = btnCss;
+            L.DomEvent.on(btnRoute, 'click', function(e) {
+                L.DomEvent.preventDefault(e); L.DomEvent.stopPropagation(e);
+                if (routePoints.length > 0)
+                    _map.fitBounds(routePoints, { padding: [40, 40], maxZoom: 8 });
+            });
+
+            // Aircraft button
+            const btnAc = L.DomUtil.create('a', '', container);
+            btnAc.href = 'javascript:void(0)';
+            btnAc.title = t('locateAircraft');
+            btnAc.classList.add('map-ctrl-ac');
+            btnAc.innerHTML = '✈';
+            btnAc.style.cssText = btnCss;
+            L.DomEvent.on(btnAc, 'click', function(e) {
+                L.DomEvent.preventDefault(e); L.DomEvent.stopPropagation(e);
+                if (Math.abs(_acPos.lat) > 0.001 && Math.abs(_acPos.lon) > 0.001)
+                    _map.setView([_acPos.lat, _acPos.lon], Math.max(_map.getZoom(), 7));
+            });
+
+            return container;
+        };
+        ctrlBar.addTo(_map);
+
+        // 绘制航点与航线
+        for (let i = 0; i < currentWaypoints.length; i++) {
+            const wp = currentWaypoints[i];
+            if (!isValidCoord(wp.lat, wp.lon)) continue;
+            routePoints.push([wp.lat, wp.lon]);
+            
+            if (wp.type === '1') {
+                const color = i === 0 ? '#00d4ff' : '#00d084';
+                airportMarkers.push(L.circleMarker([wp.lat, wp.lon], {
+                    pane: 'routePane',
+                    radius: 9,
+                    color: color,
+                    fillColor: color,
+                    fillOpacity: 0.25,
+                    weight: 2
+                }).bindTooltip('<b>' + wp.name + '</b>', {
+                    direction: 'top',
+                    permanent: true,
+                    className: 'xp-tooltip xp-label-airport',
+                    offset: [0, -4]
+                }));
+            } else {
+                const color = wp.type === '3' ? '#ff4d5e' : wp.type === '2' ? '#00d084' : '#ffaa00';
+                L.circleMarker([wp.lat, wp.lon], {
+                    pane: 'routePane',
+                    radius: 4,
+                    color: color,
+                    fillColor: color,
+                    fillOpacity: 0.4,
+                    weight: 1
+                }).bindTooltip(wp.name, {
+                    direction: 'right',
+                    permanent: true,
+                    className: 'xp-tooltip xp-label-waypoint',
+                    offset: [6, 0]
+                }).addTo(_map);
+            }
+        }
+
+        if (routePoints.length > 1) {
+            L.polyline(routePoints, {
+                pane: 'routePane',
+                color: '#00d4ff',
+                weight: 2.5,
+                opacity: 0.8,
+                lineCap: 'round'
+            }).addTo(_map);
+        }
+
+        airportMarkers.forEach(m => m.addTo(_map));
+
+        if (routePoints.length > 0) {
+            _map.fitBounds(routePoints, { padding: [40, 40], maxZoom: 8 });
+        }
+
+        // Immediately fetch aircraft position to show icon on map
+        if (window._fmApiBase) {
+            fetch(window._fmApiBase + '/aircraft')
+                .then(function(r) { return r.json(); })
+                .then(function(pos) {
+                    if (Math.abs(pos.lat) > 0.001 && Math.abs(pos.lon) > 0.001) {
+                        updateAircraftPosition(pos.lat, pos.lon, pos.heading, pos.speed, pos.altitude);
+                        updateTimeInfo();
+                    }
+                })
+                .catch(function() {});
+        }
+    }
+
+    function clearRoute() {
+        currentWaypoints = [];
+        renderTable();
+        document.getElementById('flightPlanCard').style.display = 'none';
+        document.getElementById('legCard').style.display = 'none';
+        document.getElementById('mapCard').style.display = 'block';
+        renderMap();
+        showToast(t('routeCleared'), '');
+    }
+
+    function clearImport() {
+        document.getElementById('importText').value = '';
+    }
+
+    // ========== 初始化 ==========
+    window.onload = function() {
+        applyLanguage();
+        applyTheme();
+        loadCountries();
+
+        // 导航周期：读取 /api/ping（来自 Custom Data/cycle_info.txt）
+        fetch(apiBaseUrl() + '/ping')
+            .then(function(r) { return r.json(); })
+            .then(function(d) {
+                if (d && d.cycle) {
+                    const el = document.getElementById('cycleDisplay');
+                    if (el) el.textContent = d.cycle;
+                }
+                updateHeaderSubtitle();
+            })
+            .catch(function() { updateHeaderSubtitle(); });
+
+        // 无航路时也初始化地图
+        (function initEmptyMap() {
+            if (typeof L === 'undefined') { setTimeout(initEmptyMap, 100); return; }
+            if (!_map) renderMap();
+        })();
+
+        document.addEventListener('keydown', function(e) {
+            if (e.key === 'Escape') {
+                const card = document.getElementById('mapCard');
+                if (card && card.classList.contains('map-fullscreen')) toggleMapFullscreen();
+                closeSettings();
+            }
+        });
+
+        // 自动转大写
+        document.getElementById('depAirport').addEventListener('input', function() {
+            this.value = this.value.toUpperCase().slice(0,4);
+        });
+        document.getElementById('arrAirport').addEventListener('input', function() {
+            this.value = this.value.toUpperCase().slice(0,4);
+        });
+        document.getElementById('depAirport').addEventListener('keydown', e => { if(e.key==='Enter') queryRoute(); });
+        document.getElementById('arrAirport').addEventListener('keydown', e => { if(e.key==='Enter') queryRoute(); });
+        const depTimeEl = document.getElementById('depTimeInput');
+        if (depTimeEl) depTimeEl.addEventListener('input', updateTimeInfo);
+        const spdEl = document.getElementById('cruiseSpeedInput');
+        if (spdEl) spdEl.addEventListener('input', updateTimeInfo);
+        updateTimeInfo();
+
+        // Poll aircraft position from HTTP API every 2 seconds
+        setInterval(function() {
+            fetch(window._fmApiBase + '/aircraft')
+                .then(function(r) { return r.json(); })
+                .then(function(pos) {
+                    if (Math.abs(pos.lat) > 0.001 && Math.abs(pos.lon) > 0.001) {
+                        updateAircraftPosition(pos.lat, pos.lon, pos.heading, pos.speed, pos.altitude);
+                        updateTimeInfo();
+                    }
+                })
+                .catch(function() {}); // silently ignore poll errors
+        }, 2000);
+        setInterval(function () { updateFlightHistoryLayer(); }, 5000);
+    };
+
+    // ========== 飞机位置显示 ==========
+    let _aircraftMarker = null;
+    let _acPos = { lat: 0, lon: 0 };
+
+    function _acIconHTML(heading) {
+        return '<img src="css/plane.svg" style="transform:rotate(' + heading + 'deg);' +
+            'width:24px;height:24px;filter:drop-shadow(0 0 3px rgba(0,212,255,0.7));">';
+    }
+
+    function updateAircraftPosition(lat, lon, heading, speed, altitude) {
+        _acPos = { lat: lat, lon: lon };
+        if (_map) {
+            var acIcon = L.divIcon({
+                html: _acIconHTML(heading),
+                className: '',
+                iconSize: [26, 26],
+                iconAnchor: [13, 13]
+            });
+            if (_aircraftMarker) {
+                _aircraftMarker.setLatLng([lat, lon]);
+                _aircraftMarker.setIcon(acIcon);
+            } else {
+                _aircraftMarker = L.marker([lat, lon], { icon: acIcon, zIndexOffset: 1000 }).addTo(_map);
+            }
+        }
+    }
+</script>
+</body>
+</html>
