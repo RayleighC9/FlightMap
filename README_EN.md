@@ -217,7 +217,7 @@ res/webmap/    Frontend chart page (index.html + navApi.js + Leaflet + offline t
 tools/         Offline tile download, GeoJSON / airport map generation scripts
 test/          Desktop test program
 SDK4.4.0r2/    X-Plane SDK 4.4.0r2 (Git submodule → official xpsdk_4.4.0-r2)
-docs/          Screenshots and development log (开发过程.md)
+docs/          Screenshots
 ```
 
 ---
@@ -237,8 +237,6 @@ The plugin runs an embedded HTTP server on 127.0.0.1:15000. The SDK 4.4 browser 
 - `/api/generate_airport_geojson` — regenerate detailed airport map
 
 Exported .fms files drop internal SID/STAR/APP waypoints, keeping the departure airport, first direct fix (DRCT), enroute fixes, and arrival airport, with `SID`/`STAR` headers matching X-Plane 1100 format.
-
-See [开发过程.md](开发过程.md) for detailed development notes and known issues.
 
 ---
 

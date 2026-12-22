@@ -17,3 +17,6 @@ CMakeUserPresets.json
 
 # Logs
 *.log
+
+# Local development notes
+开发过程.md

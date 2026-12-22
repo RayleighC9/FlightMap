@@ -217,7 +217,7 @@ res/webmap/    前端航图页面 (index.html + navApi.js + Leaflet + 离线瓦�
 tools/         离线瓦片下载、GeoJSON/机场地图生成脚本
 test/          桌面测试程序
 SDK4.4.0r2/    X-Plane SDK 4.4.0r2（Git 子模块，指向官方 xpsdk_4.4.0-r2）
-docs/          截图与开发记录（开发过程.md）
+docs/          界面截图
 ```
 
 ---
@@ -237,8 +237,6 @@ docs/          截图与开发记录（开发过程.md）
 - `/api/generate_airport_geojson` — 重新生成机场详细地图
 
 导出 .fms 时会移除 SID/STAR/APP 程序内部航点，保留起飞机场、第一个直飞航点（DRCT）、航路点及到达机场，并在文件头写入 `SID`/`STAR` 程序名。
-
-更多开发细节与已知问题见 [开发过程.md](开发过程.md)。
 
 ---
 
