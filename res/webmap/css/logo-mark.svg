@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" width="120" height="120" role="img" aria-label="FlightMap">
+  <title>FlightMap · Rayleigh</title>
+  <defs>
+    <radialGradient id="mbg" cx="68%" cy="30%" r="78%">
+      <stop offset="0%"   stop-color="#2a8fc4"/>
+      <stop offset="38%"  stop-color="#16619a"/>
+      <stop offset="70%"  stop-color="#0d3356"/>
+      <stop offset="100%" stop-color="#081826"/>
+    </radialGradient>
+    <linearGradient id="mroute" x1="0" y1="1" x2="1" y2="0">
+      <stop offset="0%"   stop-color="#00b8e8"/>
+      <stop offset="55%"  stop-color="#38dcff"/>
+      <stop offset="100%" stop-color="#eafcff"/>
+    </linearGradient>
+    <linearGradient id="medge" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%"   stop-color="#8fe6ff" stop-opacity="0.85"/>
+      <stop offset="55%"  stop-color="#00d4ff" stop-opacity="0.28"/>
+      <stop offset="100%" stop-color="#00d4ff" stop-opacity="0.08"/>
+    </linearGradient>
+    <linearGradient id="mhorizon" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%"   stop-color="#ff8a3d" stop-opacity="0"/>
+      <stop offset="45%"  stop-color="#ffb347" stop-opacity="0.55"/>
+      <stop offset="100%" stop-color="#ff8a3d" stop-opacity="0"/>
+    </linearGradient>
+    <filter id="mglow" x="-70%" y="-70%" width="240%" height="240%">
+      <feGaussianBlur stdDeviation="2" result="b"/>
+      <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+  </defs>
+
+  <rect x="6" y="6" width="108" height="108" rx="27" fill="url(#mbg)"/>
+
+  <g fill="none" stroke="#b8ecff" stroke-opacity="0.18">
+    <circle cx="60" cy="60" r="48" stroke-width="0.8"/>
+    <circle cx="60" cy="60" r="40" stroke-width="0.6"/>
+    <circle cx="60" cy="60" r="32" stroke-width="0.5"/>
+  </g>
+
+  <path d="M 16 94 Q 60 82 104 94" fill="none" stroke="url(#mhorizon)" stroke-width="1.6"/>
+
+  <g transform="translate(-3 0)">
+    <path d="M 40 86 L 40 34 C 40 34 80 36 80 52 C 80 68 58 70 58 68 L 88 86"
+          fill="none" stroke="url(#mroute)" stroke-width="11"
+          stroke-linecap="round" stroke-linejoin="round" filter="url(#mglow)"/>
+    <path d="M 40 86 L 40 34 C 40 34 80 36 80 52 C 80 68 58 70 58 68 L 88 86"
+          fill="none" stroke="#ffffff" stroke-width="2.2" stroke-opacity="0.35"
+          stroke-linecap="round" stroke-linejoin="round"/>
+
+    <circle cx="40" cy="86" r="3.4" fill="#00d4ff"/>
+    <circle cx="40" cy="86" r="1.4" fill="#ffffff"/>
+    <circle cx="80" cy="52" r="2.4" fill="#dff8ff"/>
+
+    <g transform="translate(89 87) rotate(121)" filter="url(#mglow)">
+      <path d="M 0 -6.5 L 1 -2 L 5.2 -0.6 L 5.2 0.7 L 1 0.7 L 0.7 3 L 2 4.2 L 2 5 L 0 4.4 L -2 5 L -2 4.2 L -0.7 3 L -1 0.7 L -5.2 0.7 L -5.2 -0.6 L -1 -2 Z"
+            fill="#ffffff"/>
+    </g>
+  </g>
+
+  <rect x="6" y="6" width="108" height="108" rx="27" fill="none" stroke="url(#medge)" stroke-width="1.6"/>
+</svg>

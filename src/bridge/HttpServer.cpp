@@ -45,6 +45,10 @@ static void initWinsock() {}
 static void doneWinsock() {}
 #endif
 
+#include <cctype>
+#include <algorithm>
+#include "nav/grib2/grib2.h"
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <sstream>
@@ -173,6 +177,290 @@ static std::string toWinPath(std::string s) {
     for (auto& c : s) if (c == '/') c = '\\';
     return s;
 }
+
+#ifdef _WIN32
+struct GribWeatherInfo {
+    double windDirDeg = 0.0;
+    double windSpeedKt = 0.0;
+    double tempC = 0.0;
+    double isaDevC = 0.0;
+    bool valid = false;
+};
+
+struct GribCacheData {
+    bool loaded = false;
+    long long mtime = 0;
+    std::string stamp;
+    int nx = 0, ny = 0, nlev = 0;
+    double lat1 = 90.0, lon1 = 0.0, dLat = -1.0, dLon = 1.0;
+    std::vector<float> levels;
+    std::vector<float> u, v, t;
+};
+
+static GribCacheData g_gribCache;
+static std::mutex g_gribMutex;
+static std::chrono::steady_clock::time_point g_lastGribAttempt{};
+
+static bool gribFileExists(const std::string& p) {
+    DWORD a = GetFileAttributesA(p.c_str());
+    return a != INVALID_FILE_ATTRIBUTES && !(a & FILE_ATTRIBUTE_DIRECTORY);
+}
+
+static long long gribFileMtime(const std::string& p) {
+    WIN32_FILE_ATTRIBUTE_DATA d;
+    if (!GetFileAttributesExA(p.c_str(), GetFileExInfoStandard, &d)) return 0;
+    return (((long long)d.ftLastWriteTime.dwHighDateTime) << 32) | d.ftLastWriteTime.dwLowDateTime;
+}
+
+struct GribPair {
+    std::string wind;
+    std::string temp;
+    std::string stamp;
+    long long mtime = 0;
+};
+
+static bool findLatestGribPair(const std::string& dir, GribPair& out) {
+    std::map<std::string, GribPair> pairs;
+    std::string search = dir + "/*";
+    WIN32_FIND_DATAA fd;
+    HANDLE h = FindFirstFileA(search.c_str(), &fd);
+    if (h == INVALID_HANDLE_VALUE) return false;
+    do {
+        std::string name = fd.cFileName;
+        if (name.rfind("GRIB-", 0) != 0) continue;
+        size_t z = name.find("-ZULU-");
+        if (z == std::string::npos) continue;
+        std::string stamp = name.substr(5, z - 5);
+        std::string rest = name.substr(z + 6);
+        bool isWind = (rest == "wind-v2.grib");
+        bool isTemp = (rest == "temp-v2.grib");
+        if (!isWind && !isTemp) continue;
+        GribPair& p = pairs[stamp];
+        p.stamp = stamp;
+        long long mt = (((long long)fd.ftLastWriteTime.dwHighDateTime) << 32) | fd.ftLastWriteTime.dwLowDateTime;
+        if (mt > p.mtime) p.mtime = mt;
+        if (isWind) p.wind = dir + "/" + name;
+        else p.temp = dir + "/" + name;
+    } while (FindNextFileA(h, &fd));
+    FindClose(h);
+    bool found = false;
+    for (auto& kv : pairs) {
+        if (!kv.second.wind.empty() && !kv.second.temp.empty()) {
+            if (!found || kv.first > out.stamp) {
+                out = kv.second;
+                found = true;
+            }
+        }
+    }
+    return found;
+}
+
+// Decode one X-Plane wind-v2/temp-v2 GRIB2 file with NCEPLIBS-g2c.
+static bool loadGribFields(const std::string& path,
+                           std::map<int, std::vector<float>>& uMap,
+                           std::map<int, std::vector<float>>& vMap,
+                           std::map<int, std::vector<float>>& tMap,
+                           int& nx, int& ny,
+                           double& lat1, double& lon1, double& dLat, double& dLon) {
+    std::string bytes = readAllFile(path);
+    if (bytes.size() < 32) return false;
+    size_t off = 0;
+    bool gotGrid = false;
+    while (off + 16 <= bytes.size()) {
+        size_t pos = bytes.find("GRIB", off);
+        if (pos == std::string::npos || pos + 16 > bytes.size()) break;
+        const unsigned char* ptr = (const unsigned char*)bytes.data() + pos;
+        uint64_t total = 0;
+        for (int i = 0; i < 8; i++) total = (total << 8) | ptr[8 + i];
+        if (total < 16 || pos + total > bytes.size()) break;
+        unsigned char* msg = (unsigned char*)bytes.data() + pos;
+        gribfield* gfld = nullptr;
+        int ret = g2_getfld(msg, 1, 1, 1, &gfld);
+        if (ret == 0 && gfld) {
+            if (gfld->igdtnum == 0 && gfld->igdtmpl && gfld->ngrdpts > 0) {
+                if (!gotGrid) {
+                    nx = (int)gfld->igdtmpl[7];
+                    ny = (int)gfld->igdtmpl[8];
+                    lat1 = gfld->igdtmpl[11] * 1e-6;
+                    lon1 = gfld->igdtmpl[12] * 1e-6;
+                    double lat2 = gfld->igdtmpl[14] * 1e-6;
+                    double lon2 = gfld->igdtmpl[15] * 1e-6;
+                    double di = gfld->igdtmpl[16] * 1e-6;
+                    double dj = gfld->igdtmpl[17] * 1e-6;
+                    dLat = (lat2 < lat1) ? -std::fabs(dj) : std::fabs(dj);
+                    dLon = (lon2 < lon1) ? -std::fabs(di) : std::fabs(di);
+                    gotGrid = true;
+                }
+                if (gfld->ipdtnum == 0 && gfld->ipdtmpl && gfld->fld && gfld->ndpts > 0) {
+                    int cat = (int)gfld->ipdtmpl[0];
+                    int num = (int)gfld->ipdtmpl[1];
+                    int surf = (int)gfld->ipdtmpl[9];
+                    int sf = (int)gfld->ipdtmpl[10];
+                    double sv = (double)gfld->ipdtmpl[11];
+                    if (surf == 100) {
+                        double pPa = sv * std::pow(10.0, -sf);
+                        int lev = (int)std::lround(pPa / 100.0);
+                        size_t n = (size_t)gfld->ndpts;
+                        if ((int)n == nx * ny) {
+                            std::vector<float> vals(gfld->fld, gfld->fld + n);
+                            if (cat == 2 && num == 2) uMap[lev] = std::move(vals);
+                            else if (cat == 2 && num == 3) vMap[lev] = std::move(vals);
+                            else if (cat == 0 && num == 0) tMap[lev] = std::move(vals);
+                        }
+                    }
+                }
+            }
+        }
+        if (gfld) g2_free(gfld);
+        off = pos + (size_t)total;
+    }
+    return gotGrid;
+}
+
+static bool ensureGribLoaded(const Plugin* plugin) {
+    if (!plugin) return false;
+    std::string weatherDir = plugin->xplanePath() + "/Output/real weather";
+    GribPair pair;
+    if (!findLatestGribPair(weatherDir, pair)) return g_gribCache.loaded;
+    if (g_gribCache.loaded && g_gribCache.stamp == pair.stamp && g_gribCache.mtime == pair.mtime) return true;
+    int wnx = 0, wny = 0, tnx = 0, tny = 0;
+    double wlat1 = 0, wlon1 = 0, wdLat = 0, wdLon = 0;
+    double tlat1 = 0, tlon1 = 0, tdLat = 0, tdLon = 0;
+    std::map<int, std::vector<float>> wu, wv, wt, tu, tv, tt;
+    if (!loadGribFields(pair.wind, wu, wv, wt, wnx, wny, wlat1, wlon1, wdLat, wdLon)) return g_gribCache.loaded;
+    if (!loadGribFields(pair.temp, tu, tv, tt, tnx, tny, tlat1, tlon1, tdLat, tdLon)) return g_gribCache.loaded;
+    if (wnx != tnx || wny != tny || wnx <= 0 || wny <= 0) return g_gribCache.loaded;
+    std::vector<int> levels;
+    for (auto& kv : wu) {
+        if (wv.count(kv.first) && tt.count(kv.first)) levels.push_back(kv.first);
+    }
+    std::sort(levels.begin(), levels.end());
+    if (levels.empty()) return g_gribCache.loaded;
+    GribCacheData c;
+    c.nx = wnx;
+    c.ny = wny;
+    c.nlev = (int)levels.size();
+    c.lat1 = wlat1;
+    c.lon1 = wlon1;
+    c.dLat = wdLat;
+    c.dLon = wdLon;
+    size_t npts = (size_t)wnx * (size_t)wny;
+    c.levels.resize(levels.size());
+    c.u.resize(levels.size() * npts);
+    c.v.resize(levels.size() * npts);
+    c.t.resize(levels.size() * npts);
+    for (size_t li = 0; li < levels.size(); li++) {
+        int lev = levels[li];
+        c.levels[li] = (float)lev;
+        std::memcpy(&c.u[li * npts], wu[lev].data(), npts * sizeof(float));
+        std::memcpy(&c.v[li * npts], wv[lev].data(), npts * sizeof(float));
+        std::memcpy(&c.t[li * npts], tt[lev].data(), npts * sizeof(float));
+    }
+    c.mtime = pair.mtime;
+    c.stamp = pair.stamp;
+    c.loaded = true;
+    g_gribCache = std::move(c);
+    return true;
+}
+
+static double isaTempCFt(double altFt) {
+    if (altFt > 36089.0) return -56.5;
+    return 15.0 - 1.9812 * altFt / 1000.0;
+}
+
+static double pressureHpaAtAltFt(double altFt) {
+    double h = altFt * 0.3048;
+    if (h <= 11000.0) {
+        double T = 288.15 - 0.0065 * h;
+        return 1013.25 * std::pow(T / 288.15, 5.25588);
+    }
+    const double p11 = 1013.25 * std::pow(216.65 / 288.15, 5.25588);
+    return p11 * std::exp(-9.80665 * (h - 11000.0) / (287.05287 * 216.65));
+}
+
+static double gribSampleLevel(const std::vector<float>& arr, const GribCacheData& c,
+                              int li, double lat, double lon, bool& ok) {
+    ok = false;
+    if (li < 0 || li >= c.nlev) return 0.0;
+    size_t npts = (size_t)c.nx * (size_t)c.ny;
+    double rowF = c.dLat != 0.0 ? (lat - c.lat1) / c.dLat : 0.0;
+    if (rowF < 0.0) rowF = 0.0;
+    if (rowF > (double)(c.ny - 1)) rowF = (double)(c.ny - 1);
+    int r0 = (int)std::floor(rowF);
+    int r1 = std::min(c.ny - 1, r0 + 1);
+    double fr = rowF - (double)r0;
+    double colF = c.dLon != 0.0 ? (lon - c.lon1) / c.dLon : 0.0;
+    colF = std::fmod(colF, (double)c.nx);
+    if (colF < 0.0) colF += (double)c.nx;
+    int c0 = (int)std::floor(colF) % c.nx;
+    int c1 = (c0 + 1) % c.nx;
+    double fc = colF - std::floor(colF);
+    auto at = [&](int r, int col) -> double {
+        return (double)arr[(size_t)li * npts + (size_t)r * (size_t)c.nx + (size_t)col];
+    };
+    double v00 = at(r0, c0), v01 = at(r0, c1), v10 = at(r1, c0), v11 = at(r1, c1);
+    ok = true;
+    return v00 * (1.0 - fr) * (1.0 - fc) + v01 * (1.0 - fr) * fc + v10 * fr * (1.0 - fc) + v11 * fr * fc;
+}
+
+static bool queryGribWeather(const Plugin* plugin, double lat, double lon, double altFt, GribWeatherInfo& out) {
+    if (!plugin || !std::isfinite(lat) || !std::isfinite(lon) || !std::isfinite(altFt)) return false;
+    std::lock_guard<std::mutex> lock(g_gribMutex);
+    if (!ensureGribLoaded(plugin)) return false;
+    const GribCacheData& c = g_gribCache;
+    if (c.nlev <= 0 || c.nx <= 0 || c.ny <= 0) return false;
+    double p = pressureHpaAtAltFt(altFt);
+    int i0 = 0, i1 = 0;
+    double tv = 0.0;
+    if (p <= c.levels.front()) {
+        i0 = i1 = 0;
+    } else if (p >= c.levels.back()) {
+        i0 = i1 = c.nlev - 1;
+    } else {
+        bool bracketed = false;
+        for (int i = 0; i + 1 < c.nlev; i++) {
+            if (p >= c.levels[i] && p <= c.levels[i + 1]) {
+                i0 = i; i1 = i + 1;
+                double lp0 = std::log((double)c.levels[i]);
+                double lp1 = std::log((double)c.levels[i + 1]);
+                double lpp = std::log(p);
+                tv = (lp1 > lp0) ? (lpp - lp0) / (lp1 - lp0) : 0.0;
+                bracketed = true;
+                break;
+            }
+        }
+        if (!bracketed) { i0 = i1 = 0; tv = 0.0; }
+    }
+    bool ok0 = false, ok1 = false;
+    double u0 = gribSampleLevel(c.u, c, i0, lat, lon, ok0);
+    double v0 = gribSampleLevel(c.v, c, i0, lat, lon, ok0);
+    double t0 = gribSampleLevel(c.t, c, i0, lat, lon, ok0);
+    if (!ok0) return false;
+    double u = u0, v = v0, T = t0;
+    if (i1 != i0) {
+        double u1 = gribSampleLevel(c.u, c, i1, lat, lon, ok1);
+        double v1 = gribSampleLevel(c.v, c, i1, lat, lon, ok1);
+        double t1 = gribSampleLevel(c.t, c, i1, lat, lon, ok1);
+        if (ok1) {
+            u = u0 + (u1 - u0) * tv;
+            v = v0 + (v1 - v0) * tv;
+            T = t0 + (t1 - t0) * tv;
+        }
+    }
+    double dir = std::atan2(-u, -v) * 180.0 / 3.141592653589793;
+    if (dir < 0.0) dir += 360.0;
+    constexpr double kMpsToKt = 1.9438444924406;
+    out.windDirDeg = dir;
+    out.windSpeedKt = std::hypot(u, v) * kMpsToKt;
+    out.tempC = T - 273.15;
+    out.isaDevC = out.tempC - isaTempCFt(altFt);
+    out.valid = true;
+    return true;
+}
+#else
+struct GribWeatherInfo { double windDirDeg = 0, windSpeedKt = 0, tempC = 0, isaDevC = 0; bool valid = false; };
+static bool queryGribWeather(const Plugin*, double, double, double, GribWeatherInfo&) { return false; }
+#endif
 
 #ifdef _WIN32
 struct BgJobInfo {
@@ -314,18 +602,36 @@ std::string HttpServer::handleRequest(const std::string& method,
         return buildHttpResponse(200, resp, "application/json");
     }
 
+    // API: /api/settings — shared web UI / fuel planning parameters (stored next to plugin)
+    if (path.find("/api/settings") == 0) {
+        auto* plugin = Plugin::instance();
+        std::string settingsFile = plugin ? (plugin->pluginPath() + "/../web_settings.json") : "";
+        if (method == "POST") {
+            if (settingsFile.empty() || body.empty() || body.size() > 65536 ||
+                body.front() != '{' || body.back() != '}') {
+                return buildHttpResponse(400, "{\"success\":false,\"error\":\"invalid settings payload\"}", "application/json");
+            }
+            writeAllFile(settingsFile, body);
+            return buildHttpResponse(200, "{\"success\":true}", "application/json");
+        }
+        std::string content = settingsFile.empty() ? "" : readAllFile(settingsFile);
+        if (content.empty()) content = "{}";
+        return buildHttpResponse(200, content, "application/json");
+    }
+
     // API: /api/aircraft — current aircraft position
     if (path.find("/api/aircraft") == 0) {
         auto* plugin = Plugin::instance();
-        char json[320];
+        char json[384];
         std::snprintf(json, sizeof(json),
-            "{\"lat\":%.6f,\"lon\":%.6f,\"heading\":%.2f,\"speed\":%.1f,\"altitude\":%.1f,\"sim_time\":%.1f}",
+            "{\"lat\":%.6f,\"lon\":%.6f,\"heading\":%.2f,\"speed\":%.1f,\"altitude\":%.1f,\"sim_time\":%.1f,\"flight_time\":%.1f}",
             plugin ? plugin->acLat_ : 0.0,
             plugin ? plugin->acLon_ : 0.0,
             plugin ? plugin->acHeading_ : 0.0,
             plugin ? (double)plugin->acSpeed_ : 0.0,
             plugin ? (double)plugin->acAlt_ : 0.0,
-            plugin ? plugin->simLocalTimeSec_ : 0.0);
+            plugin ? plugin->simLocalTimeSec_ : 0.0,
+            plugin ? plugin->simFlightTimeSec_ : 0.0);
         return buildHttpResponse(200, json, "application/json");
     }
 
@@ -372,18 +678,40 @@ std::string HttpServer::handleRequest(const std::string& method,
             auto end = path.find("&", pos);
             return path.substr(pos, end == std::string::npos ? std::string::npos : end - pos);
         };
-        double lat = 0.0, lon = 0.0;
+        double lat = 0.0, lon = 0.0, altitudeFt = 0.0;
         try { std::string s = extract("lat"); if (!s.empty()) lat = std::stod(s); } catch (...) {}
         try { std::string s = extract("lon"); if (!s.empty()) lon = std::stod(s); } catch (...) {}
+        try { std::string s = extract("alt"); if (!s.empty()) altitudeFt = std::stod(s); } catch (...) {}
+        std::string icao = extract("icao");
+        if (icao.size() > 4) icao.clear();
+        for (auto& c : icao) {
+            c = (char)std::toupper((unsigned char)c);
+            if (!((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9'))) { icao.clear(); break; }
+        }
 
         Plugin::WindInfo wind;
-        if (auto* plugin = Plugin::instance()) {
-            wind = plugin->getWeatherAt(lat, lon);
+        bool usedGrib = false;
+        if (altitudeFt > 0.0) {
+            GribWeatherInfo gw;
+            if (queryGribWeather(Plugin::instance(), lat, lon, altitudeFt, gw)) {
+                wind.windDirDeg = gw.windDirDeg;
+                wind.windSpeedKt = gw.windSpeedKt;
+                wind.tempC = gw.tempC;
+                wind.isaDevC = gw.isaDevC;
+                wind.valid = gw.valid;
+                usedGrib = true;
+            }
         }
-        char json[256];
+        if (!usedGrib) {
+            if (auto* plugin = Plugin::instance()) {
+                wind = plugin->getWeatherAt(lat, lon, icao, altitudeFt);
+            }
+        }
+        char json[384];
         std::snprintf(json, sizeof(json),
-            "{\"success\":true,\"valid\":%s,\"wind_dir\":%.2f,\"wind_speed_kt\":%.2f}",
-            wind.valid ? "true" : "false", wind.windDirDeg, wind.windSpeedKt);
+            "{\"success\":true,\"valid\":%s,\"wind_dir\":%.2f,\"wind_speed_kt\":%.2f,\"temp_c\":%.2f,\"isa_dev_c\":%.2f}",
+            wind.valid ? "true" : "false", wind.windDirDeg, wind.windSpeedKt,
+            wind.tempC, wind.isaDevC);
         return buildHttpResponse(200, json, "application/json");
     }
 

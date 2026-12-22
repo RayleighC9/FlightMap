@@ -20,3 +20,6 @@ CMakeUserPresets.json
 
 # Local development notes
 开发过程.md
+
+# Git repo backup from SHA-1 to SHA-256 conversion
+.git.sha1.bak/

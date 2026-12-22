@@ -116,12 +116,14 @@ rl.on('line', (rawLine) => {
             // Airport header: 1 elevation has_atc deprecated ICAO Name...
             const m = line.match(/^1\s+(-?\d+)\s+\d+\s+\d+\s+(\S+)\s*(.*)$/);
             if (m) {
+                // Header code may be a temporary placeholder (e.g. ZUTF uses XZ0015);
+                // real ICAO / IATA come from the 1302 icao_code / iata_code rows below.
                 const icao = m[2].toUpperCase();
                 const name = m[3].trim();
-                if (/^[A-Z0-9]{4}$/.test(icao) && icao !== 'XXXX') {
-                    cur = { icao, name, city: '', lat: null, lon: null, runways: [], include: false };
-                    airports.push(cur);
-                }
+                const elevation = parseInt(m[1], 10);
+                cur = { icao, name, iata: '', city: '', elevation: isFinite(elevation) ? elevation : null,
+                        lat: null, lon: null, runways: [], include: false };
+                airports.push(cur);
             }
         }
         return;
@@ -132,6 +134,13 @@ rl.on('line', (rawLine) => {
             if (m[1] === 'datum_lat') cur.lat = parseFloat(m[2]);
             else if (m[1] === 'datum_lon') cur.lon = parseFloat(m[2]);
             else if (m[1] === 'city') cur.city = m[2].trim();
+            else if (m[1] === 'icao_code') {
+                const code = m[2].trim().toUpperCase();
+                if (/^[A-Z0-9]{4}$/.test(code)) cur.icao = code;
+            } else if (m[1] === 'iata_code') {
+                const code = m[2].trim().toUpperCase();
+                if (/^[A-Z0-9]{3}$/.test(code)) cur.iata = code;
+            }
             if (validCoord(cur.lat, cur.lon) && inBox(cur.lon, cur.lat)) cur.include = true;
         }
     } else if (cur && line.startsWith('100 ')) {
@@ -245,7 +254,22 @@ rl.on('close', () => {
     const cityFeatures = [];
     const citySeen = new Set();
 
+    // Airports that still have no valid 4-letter ICAO (placeholder header without 1302 icao_code) are dropped
+    const validIcaos = new Set();
     for (const a of airports) {
+        if (/^[A-Z0-9]{4}$/.test(a.icao) && a.icao !== 'XXXX') validIcaos.add(a.icao);
+    }
+    const ownedByValidAirport = arr => arr.filter(f => validIcaos.has(f.properties.icao));
+
+    // IATA -> ICAO lookup for the web UI airport inputs
+    const iataMap = {};
+    for (const a of airports) {
+        if (!validIcaos.has(a.icao) || !a.iata) continue;
+        if (!iataMap[a.iata]) iataMap[a.iata] = a.icao;
+    }
+
+    for (const a of airports) {
+        if (!validIcaos.has(a.icao)) continue;
         const validDatum = isFinite(a.lat) && isFinite(a.lon) &&
             a.lat >= -90 && a.lat <= 90 && a.lon >= -180 && a.lon <= 180 &&
             (Math.abs(a.lat) > 0.001 || Math.abs(a.lon) > 0.001);
@@ -266,7 +290,7 @@ rl.on('close', () => {
         if (!inBox(a.lon, a.lat) && !a.include) continue;
         airportFeatures.push({
             type: 'Feature',
-            properties: { icao: a.icao, name: a.name, city: a.city },
+            properties: { icao: a.icao, iata: a.iata, name: a.name, city: a.city },
             geometry: { type: 'Point', coordinates: [a.lon, a.lat] }
         });
         if (a.city && !citySeen.has(a.city)) {
@@ -283,19 +307,28 @@ rl.on('close', () => {
     fs.writeFileSync(path.join(outDir, 'airports.geojson'),
         JSON.stringify({ type: 'FeatureCollection', features: airportFeatures }));
     fs.writeFileSync(path.join(outDir, 'runways.geojson'),
-        JSON.stringify({ type: 'FeatureCollection', features: runways }));
+        JSON.stringify({ type: 'FeatureCollection', features: ownedByValidAirport(runways) }));
     fs.writeFileSync(path.join(outDir, 'places.geojson'),
         JSON.stringify({ type: 'FeatureCollection', features: cityFeatures }));
     fs.writeFileSync(path.join(outDir, 'airport_layout.geojson'),
-        JSON.stringify({ type: 'FeatureCollection', features: airportLayout }));
+        JSON.stringify({ type: 'FeatureCollection', features: ownedByValidAirport(airportLayout) }));
     fs.writeFileSync(path.join(outDir, 'airport_taxiways.geojson'),
-        JSON.stringify({ type: 'FeatureCollection', features: airportTaxiways }));
+        JSON.stringify({ type: 'FeatureCollection', features: ownedByValidAirport(airportTaxiways) }));
     fs.writeFileSync(path.join(outDir, 'runway_labels.geojson'),
-        JSON.stringify({ type: 'FeatureCollection', features: runwayLabels }));
+        JSON.stringify({ type: 'FeatureCollection', features: ownedByValidAirport(runwayLabels) }));
     fs.writeFileSync(path.join(outDir, 'taxiway_labels.geojson'),
-        JSON.stringify({ type: 'FeatureCollection', features: taxiwayLabels }));
+        JSON.stringify({ type: 'FeatureCollection', features: ownedByValidAirport(taxiwayLabels) }));
     fs.writeFileSync(path.join(outDir, 'gate_labels.geojson'),
-        JSON.stringify({ type: 'FeatureCollection', features: gateLabels }));
+        JSON.stringify({ type: 'FeatureCollection', features: ownedByValidAirport(gateLabels) }));
+    fs.writeFileSync(path.join(outDir, 'iata_index.json'), JSON.stringify(iataMap));
+
+    // Airport elevations (feet MSL, from apt.dat header) for holding fuel calculation
+    const elevationMap = {};
+    for (const a of airports) {
+        if (!validIcaos.has(a.icao) || a.elevation === null) continue;
+        elevationMap[a.icao] = a.elevation;
+    }
+    fs.writeFileSync(path.join(outDir, 'airport_elevation.json'), JSON.stringify(elevationMap));
 
     writeProgress('running', 60, 100, 'Airport GeoJSON ready');
 
@@ -306,5 +339,6 @@ rl.on('close', () => {
         'taxiways:', airportTaxiways.length,
         'runway labels:', runwayLabels.length,
         'taxiway labels:', taxiwayLabels.length,
-        'gates:', gateLabels.length);
+        'gates:', gateLabels.length,
+        'iata codes:', Object.keys(iataMap).length);
 });

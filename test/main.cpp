@@ -7,7 +7,7 @@
  *      and API endpoints (same as the original Python Flask app.py)
  *
  * SERVER MODE allows testing the full workflow in a browser without X-Plane.
- * Open http://localhost:5000 in your browser to use the map interface.
+ * Open http://0.0.0.0:5000 in your browser to use the map interface.
  */
 
 #include <iostream>
@@ -541,7 +541,7 @@ static void startServer(int port) {
     }
 
     listen(server, 5);
-    std::cout << "  Server started at http://localhost:" << port << std::endl;
+    std::cout << "  Server started at http://0.0.0.0:" << port << std::endl;
     std::cout << "  Open this URL in your browser to use the map UI." << std::endl;
     std::cout << "  Press Ctrl+C to stop." << std::endl;
 

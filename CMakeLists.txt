@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(FlightMap VERSION 1.0.0 LANGUAGES CXX)
+project(FlightMap VERSION 1.0.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -88,6 +88,11 @@ if(BUILD_XPLM_PLUGIN)
     target_compile_definitions(flightmap_nav PUBLIC BUILD_XPLM_PLUGIN)
     target_include_directories(flightmap_nav PUBLIC "${XPLM_SDK_DIR}/CHeaders/XPLM")
 endif()
+
+# ========== GRIB2 decoder (adapted from NCEPLIBS-g2c, C++) ==========
+file(GLOB GRIB2_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/src/nav/grib2/*.cpp")
+list(APPEND NAV_SOURCES ${GRIB2_SOURCES})
+target_sources(flightmap_nav PRIVATE ${GRIB2_SOURCES})
 
 # ========== X-Plane .xpl plugin ==========
 if(BUILD_XPLM_PLUGIN)
@@ -210,10 +215,16 @@ add_custom_command(TARGET package_flightmap POST_BUILD
 
 add_custom_command(TARGET package_flightmap POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E make_directory "${FLIGHTMAP_OUTPUT_DIR}/tools"
-    COMMAND ${CMAKE_COMMAND} -E copy_directory_if_different
-        "${CMAKE_CURRENT_SOURCE_DIR}/tools"
-        "${FLIGHTMAP_OUTPUT_DIR}/tools"
-    COMMENT "  -> FlightMap/tools/"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        "${CMAKE_CURRENT_SOURCE_DIR}/tools/download_tiles.ps1"
+        "${FLIGHTMAP_OUTPUT_DIR}/tools/download_tiles.ps1"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        "${CMAKE_CURRENT_SOURCE_DIR}/tools/generate_aviation_geojson.js"
+        "${FLIGHTMAP_OUTPUT_DIR}/tools/generate_aviation_geojson.js"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        "${CMAKE_CURRENT_SOURCE_DIR}/tools/tile_geojson.js"
+        "${FLIGHTMAP_OUTPUT_DIR}/tools/tile_geojson.js"
+    COMMENT "  -> FlightMap/tools/ (only runtime-used tools)"
 )
 
 # ========== Compiler options ==========

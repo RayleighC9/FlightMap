@@ -72,7 +72,7 @@
             min-height: 100vh;
         }
         body { padding: 24px; }
-        .container { max-width:1440px; margin:0 auto; }
+        .container { max-width:1920px; margin:0 auto; }
 
         /* ========== 头部 ========== */
         .header { 
@@ -275,13 +275,157 @@
             border-color: var(--accent-cyan);
             box-shadow: 0 0 8px rgba(0, 212, 255, 0.2);
         }
+        .proc-group input {
+            height: 36px;
+            padding: 0 12px;
+            background: var(--bg-input);
+            border: 1px solid var(--border-glow);
+            border-radius: 6px;
+            font-size: 13px;
+            color: var(--text-primary);
+            outline: none;
+            transition: all 0.2s;
+        }
+        .proc-group input:focus {
+            border-color: var(--accent-cyan);
+            box-shadow: 0 0 8px rgba(0, 212, 255, 0.2);
+        }
+        .fuel-columns {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 14px 22px;
+            margin-top: 14px;
+        }
+        .fuel-col-title {
+            font-size: 12px;
+            color: var(--text-muted);
+            letter-spacing: 0.5px;
+            text-transform: uppercase;
+            margin-bottom: 4px;
+        }
+        .fuel-row {
+            display: flex;
+            justify-content: space-between;
+            gap: 10px;
+            font-size: 13px;
+            padding: 4px 0;
+            border-bottom: 1px dashed var(--border-weak);
+            color: var(--text-secondary);
+        }
+        .fuel-row b {
+            color: var(--text-primary);
+            font-family: 'Consolas', monospace;
+            font-weight: 600;
+            white-space: nowrap;
+        }
+        .fuel-row.total { border-bottom: none; font-weight: 600; color: var(--text-primary); }
+        .fuel-row.total b { color: var(--accent-cyan); }
+        .fuel-row.bad b { color: var(--danger); }
+        .fuel-warnings { margin-top: 12px; display: flex; flex-direction: column; gap: 4px; }
+        .fuel-warning { color: #ff8a96; font-size: 12px; }
+        .navlog-wrap {
+            overflow-x: auto;
+            border: 1px solid var(--border-weak);
+            border-radius: 8px;
+            margin-top: 6px;
+            background: rgba(10, 16, 22, 0.35);
+        }
+        body.light-theme .navlog-wrap { background: rgba(255, 255, 255, 0.65); }
+        .navlog-table {
+            width: 100%;
+            border-collapse: collapse;
+            font-family: 'Consolas', 'Monaco', monospace;
+            font-size: 12px;
+            white-space: nowrap;
+        }
+        .navlog-table th, .navlog-table td {
+            padding: 4px 8px;
+            border-bottom: 1px solid var(--border-weak);
+            text-align: right;
+        }
+        .navlog-table th {
+            color: var(--text-secondary);
+            font-weight: 600;
+            background: rgba(10, 16, 22, 0.4);
+            position: sticky;
+            top: 0;
+        }
+        body.light-theme .navlog-table th { background: #e7eef5; }
+        .navlog-table td.left, .navlog-table th.left { text-align: left; }
+        .navlog-table tr.row-toc td, .navlog-table tr.row-tod td { color: var(--accent-cyan); font-weight: 600; }
+        .windinfo-title { font-family: 'Consolas', 'Monaco', monospace; font-size: 12px; font-weight: 600; color: var(--text-secondary); padding: 6px 8px 0; }
+        .windinfo-table td, .windinfo-table th { text-align: left; }
+        .navlog-loading { padding: 10px 12px; font-size: 12px; color: var(--text-secondary); }
+        .alt-chart-header { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 2px 4px; flex: 0 0 auto; }
+        .alt-chart-header .section-title { margin: 0; }
+        .alt-chart-body { height: 200px; flex: 0 0 auto; position: relative; border-top: 1px solid var(--border-weak); }
+        .alt-chart-body canvas { display: block; width: 100%; height: 100%; }
+        .navlog-header { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 14px; }
+        .navlog-header .section-title { margin: 0; }
+        .navlog-switch { position: relative; display: inline-block; width: 36px; height: 20px; flex: 0 0 auto; }
+        .navlog-switch input { opacity: 0; width: 0; height: 0; }
+        .navlog-slider { position: absolute; inset: 0; cursor: pointer; background: rgba(255,255,255,0.12); border: 1px solid var(--border-glow); border-radius: 10px; transition: background 0.2s, border-color 0.2s; }
+        .navlog-slider:before { content: ''; position: absolute; width: 14px; height: 14px; left: 2px; top: 2px; border-radius: 50%; background: #cfd8e3; transition: transform 0.2s, background 0.2s; }
+        .navlog-switch input:checked + .navlog-slider { background: rgba(0,212,255,0.35); border-color: var(--accent-cyan); }
+        .navlog-switch input:checked + .navlog-slider:before { transform: translateX(16px); background: #ffffff; }
+        @media (max-width: 900px) {
+            .fuel-columns { grid-template-columns: 1fr; }
+        }
+        .taxi-bar {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 10px;
+            flex-wrap: wrap;
+            margin-bottom: 8px;
+        }
+        .taxi-chips {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+            flex: 1;
+            min-width: 0;
+        }
+        .taxi-chip {
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+            padding: 3px 9px;
+            border-radius: 12px;
+            background: rgba(255, 255, 255, 0.14);
+            border: 1px solid rgba(255, 255, 255, 0.45);
+            color: #ffffff;
+            font-size: 12px;
+            font-weight: 600;
+            cursor: pointer;
+            user-select: none;
+        }
+        .taxi-chip:hover { background: rgba(255, 255, 255, 0.26); }
+        .taxi-chip-rwy {
+            border-color: rgba(0, 212, 255, 0.65);
+            color: #9fe3ff;
+        }
+        .taxi-chip .chip-idx { opacity: 0.6; font-weight: 400; font-size: 10px; }
+        .taxi-bar-meta {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            flex: 0 0 auto;
+        }
+        .taxi-clear-btn { height: 26px; padding: 0 10px; font-size: 12px; }
+        .taxi-status {
+            font-size: 12px;
+            color: var(--text-secondary);
+            white-space: nowrap;
+        }
 
         /* ========== 表格 ========== */
-        .table-wrap { 
-            max-height: 400px; 
-            overflow-y:auto; 
+        .table-wrap {
+            max-height: 400px;
+            overflow-y:auto;
+            overflow-x: auto;
             border: 1px solid var(--border-weak);
-            border-radius: 8px; 
+            border-radius: 8px;
             margin-top: 12px;
             background: rgba(10, 16, 22, 0.4);
         }
@@ -420,6 +564,65 @@
             border-radius: 8px;
             border: 1px solid var(--border-glow);
             background: #0a1018;
+        }
+        /* 非交互叠加层的 canvas 不拦截鼠标事件，否则会挡住下方 geoPane 滑行道/标注的点击 */
+        #routeMap .leaflet-taxi-pane canvas,
+        #routeMap .leaflet-route-pane canvas,
+        #routeMap .leaflet-history-pane canvas {
+            pointer-events: none;
+        }
+        /* 低于 z14 时黄色滑行道隐藏，滑行路线高亮一并隐藏 */
+        #routeMap.zlt14 .leaflet-taxi-pane {
+            display: none !important;
+        }
+        /* ========== 左右分栏：左侧控制面板，右侧地图 ========== */
+        html, body { height: 100%; }
+        body { overflow: hidden; }
+        .container {
+            height: 100%;
+            display: flex;
+            flex-direction: column;
+        }
+        .header { flex: 0 0 auto; }
+        .app-layout {
+            flex: 1;
+            min-height: 0;
+            display: grid;
+            grid-template-columns: minmax(0, 45fr) minmax(0, 55fr);
+            grid-template-rows: minmax(0, 1fr);
+            gap: 20px;
+            align-items: stretch;
+        }
+        .panel-column {
+            min-width: 0;
+            height: 100%;
+            min-height: 0;
+            overflow-y: auto;
+            padding-right: 4px;
+        }
+        .panel-column .main-card { margin-bottom: 0; }
+        .panel-column::-webkit-scrollbar { width: 6px; }
+        .panel-column::-webkit-scrollbar-track { background: transparent; }
+        .panel-column::-webkit-scrollbar-thumb {
+            background: rgba(0, 180, 255, 0.25);
+            border-radius: 3px;
+        }
+        .panel-column::-webkit-scrollbar-thumb:hover { background: rgba(0, 180, 255, 0.4); }
+        .map-column {
+            min-width: 0;
+            height: 100%;
+            min-height: 0;
+        }
+        #mapCard:not(.map-fullscreen) {
+            display: flex;
+            flex-direction: column;
+            margin-bottom: 0;
+            height: 100%;
+        }
+        #mapCard #routeMap {
+            flex: 1;
+            height: auto;
+            min-height: 0;
         }
         /* 地图控件深色适配 */
         .leaflet-control-zoom a {
@@ -571,7 +774,7 @@
         }
         .xp-label-country:before, .xp-label-admin1:before, .xp-label-geo:before { display: none !important; }
         .zlt10 .xp-label-rwy { display: none !important; }
-        .zlt14 .xp-label-taxi { display: none !important; }
+        .zlt15 .xp-label-taxi { display: none !important; }
         .zlt15 .xp-label-gate { display: none !important; }
 
         /* ========== 航路卡片 / 设置 / 全屏 ========== */
@@ -792,6 +995,16 @@
         body.light-theme #flightPlanText { background: #eef3f8; color: #203447; }
         body.light-theme .route-copy-btn { background: #dce7f0; color: #2a4055; border-color: #b9cbdc; }
         body.light-theme .route-copy-btn:hover { background: #cfe0ec; color: #12293c; }
+        body.light-theme .taxi-chip {
+            background: rgba(0, 110, 180, 0.08);
+            border-color: rgba(0, 110, 180, 0.45);
+            color: #1b2a38;
+        }
+        body.light-theme .taxi-chip:hover { background: rgba(0, 110, 180, 0.16); }
+        body.light-theme .taxi-chip-rwy {
+            border-color: rgba(0, 110, 180, 0.65);
+            color: #005f8f;
+        }
         body.light-theme .settings-panel { background: #ffffff; border-color: var(--border-glow); }
         body.light-theme .modal-overlay { background: rgba(20, 40, 60, 0.35); }
         body.light-theme .progress-bar { background: #e1e9f1; }
@@ -828,6 +1041,17 @@
             margin-top: 4px;
         }
 
+        @media (max-width: 1250px) {
+            html, body { height: auto; }
+            body { overflow: auto; }
+            .container { height: auto; display: block; }
+            .app-layout { display: block; }
+            .panel-column { height: auto; overflow: visible; padding-right: 0; }
+            .map-column { height: auto; margin-top: 20px; }
+            #mapCard:not(.map-fullscreen) { height: auto; }
+            #mapCard #routeMap { flex: none; height: 480px; }
+        }
+
         @media (max-width: 900px) {
             body { padding: 12px; }
             .container { max-width: 100%; }
@@ -859,7 +1083,7 @@
             .action-left { flex-direction: column; }
             .action-left button { width: 100%; }
             .btn-primary, .btn-success, .btn-secondary { height: 42px; }
-            #routeMap { height: 360px; }
+            #mapCard #routeMap { height: 360px; }
             .main-card.map-fullscreen { padding: 8px; }
             .btn-group { flex-wrap: wrap; }
             .import-area .btn-group select { max-width: 100%; width: 100%; }
@@ -870,7 +1094,7 @@
         /* ========== 飞行时间 ========== */
         .time-row {
             display: grid;
-            grid-template-columns: minmax(0, 1fr) auto auto minmax(0, 1fr);
+            grid-template-columns: minmax(0, 1fr) auto auto;
             gap: 12px;
             align-items: end;
             margin-bottom: 14px;
@@ -950,6 +1174,8 @@
         </div>
     </div>
 
+    <div class="app-layout">
+    <div class="panel-column">
     <!-- 主卡片 -->
     <div class="main-card">
         <div class="section-title" data-i18n="sectionAirports">Departure / Arrival Airport</div>
@@ -992,16 +1218,40 @@
                 </div>
                 <button class="btn-secondary" onclick="setDepTimeNow()" data-i18n="btnNow">🕒 Now</button>
                 <button class="btn-secondary" onclick="syncSimTime()" data-i18n="btnSyncSim">✈ Sync Simulator</button>
-                <div class="form-group">
-                    <label data-i18n="labelCruiseSpeed">Cruise Speed (kt)</label>
-                    <input type="number" id="cruiseSpeedInput" value="420" min="50" max="1000" oninput="updateTimeInfo()">
-                </div>
             </div>
             <div class="time-stats">
                 <span><span data-i18n="statFlightTime">Est. Flight Time</span> <b id="statFlightTime">–</b></span>
                 <span><span data-i18n="statEta">Est. Arrival</span> <b id="statEta">–</b></span>
                 <span><span data-i18n="statRemainingDist">Remaining Distance</span> <b id="statRemainingDist">–</b></span>
                 <span><span data-i18n="statRemainingTime">Remaining Time</span> <b id="statRemainingTime">–</b></span>
+            </div>
+        </div>
+
+        <!-- 燃油与载重计划 -->
+        <div class="main-card" id="fuelPlanCard" style="margin-top: 24px;">
+            <div class="section-title"><span id="fuelCardTitle" data-i18n="fuelSection">Fuel &amp; Load Planning</span></div>
+            <div class="proc-grid">
+                <div class="proc-group"><label data-i18n="fuelAircraft">Aircraft Type</label><select id="fuelAircraftSelect" onchange="onFuelAircraftChange()"></select></div>
+                <div class="proc-group"><label data-i18n="fuelPax">Passengers</label><input type="number" id="fuelPaxInput" min="0" max="500" step="1" value="150" oninput="updateFuelPlan()"></div>
+                <div class="proc-group"><label data-i18n="fuelCargo">Baggage / Cargo (kg)</label><input type="number" id="fuelCargoInput" min="0" max="30000" step="100" value="0" oninput="updateFuelPlan()"></div>
+                <div class="proc-group"><label data-i18n="fuelCi">Cost Index (CI)</label><input type="number" id="fuelCiInput" min="0" max="100" step="1" value="30" oninput="updateFuelPlan()"></div>
+                <div class="proc-group"><label data-i18n="fuelTaxi">Taxi Time (min)</label><input type="number" id="fuelTaxiInput" min="0" max="60" step="1" value="15" oninput="updateFuelPlan()"></div>
+                <div class="proc-group"><label data-i18n="fuelApu">APU Time (min)</label><input type="number" id="fuelApuInput" min="0" max="60" step="1" value="5" oninput="updateFuelPlan()"></div>
+                <div class="proc-group"><label data-i18n="fuelExtra">Extra Fuel (kg)</label><input type="number" id="fuelExtraInput" min="0" max="10000" step="50" value="0" oninput="updateFuelPlan()"></div>
+                <div class="proc-group"><label data-i18n="altnLabel">Alternate Time (min)</label><input type="number" id="fuelAltnInput" min="0" max="180" step="1" value="30" oninput="onAltnTimeChange()"></div>
+            </div>
+            <div id="fuelPlanSummary"></div>
+            <div id="navlogSection" style="margin-top:16px; display:none;">
+                <div class="navlog-header">
+                    <div class="section-title" style="font-size:13px; margin:0;" data-i18n="navlogTitle">Navlog</div>
+                    <label class="navlog-switch" title="Expand / Collapse"><input type="checkbox" id="navlogToggle" checked onchange="toggleNavlogBlock('navlogTableWrap', this.checked)"><span class="navlog-slider"></span></label>
+                </div>
+                <div id="navlogTableWrap" class="navlog-wrap"></div>
+                <div class="navlog-header">
+                    <div class="section-title" style="font-size:13px; margin:0;" data-i18n="windInfoTitle">Wind Information</div>
+                    <label class="navlog-switch" title="Expand / Collapse"><input type="checkbox" id="windInfoToggle" checked onchange="toggleNavlogBlock('windInfoWrap', this.checked)"><span class="navlog-slider"></span></label>
+                </div>
+                <div id="windInfoWrap" class="navlog-wrap"></div>
             </div>
         </div>
 
@@ -1064,15 +1314,6 @@
             </div>
         </div>
 
-        <!-- 地图 -->
-        <div class="main-card" id="mapCard" style="margin-top: 24px;">
-            <div class="map-title-row">
-                <div class="section-title" data-i18n="mapTitle">Route Preview</div>
-                <button id="mapFullscreenBtn" class="map-fs-btn" onclick="toggleMapFullscreen()" title="Fullscreen">⛶</button>
-            </div>
-            <div id="routeMap"></div>
-        </div>
-
         <!-- 导入区域 -->
         <div class="main-card" style="margin-top:24px;">
             <div class="section-title" style="font-size:14px;" data-i18n="importTitle">I1100 Route Import</div>
@@ -1087,7 +1328,32 @@
                 <div class="tip" data-i18n="importTip">Importing overwrites the current route; you can export it as a .fms file.</div>
             </div>
         </div>
-    </div>
+    </div><!-- /主卡片 -->
+    </div><!-- /panel-column -->
+
+    <!-- 地图（右侧独立栏） -->
+    <div class="map-column">
+        <div class="main-card" id="mapCard">
+            <div class="map-title-row">
+                <div class="section-title" data-i18n="mapTitle">Route Preview</div>
+                <button id="mapFullscreenBtn" class="map-fs-btn" onclick="toggleMapFullscreen()" title="Fullscreen">⛶</button>
+            </div>
+            <div id="taxiBar" class="taxi-bar" style="display:none;">
+                <div id="taxiChips" class="taxi-chips"></div>
+                <div class="taxi-bar-meta">
+                    <span id="taxiStatus" class="taxi-status"></span>
+                    <button class="btn-secondary taxi-clear-btn" onclick="clearTaxiSelection()" data-i18n="btnTaxiClear">Clear</button>
+                </div>
+            </div>
+            <div id="routeMap"></div>
+            <div class="alt-chart-header">
+                <div class="section-title" style="font-size:13px; margin:0;" data-i18n="altChartTitle">Altitude Profile</div>
+                <label class="navlog-switch" title="Altitude Profile"><input type="checkbox" id="altChartToggle" checked onchange="toggleAltChart(this.checked)"><span class="navlog-slider"></span></label>
+            </div>
+            <div id="altChartBody" class="alt-chart-body"><canvas id="altProfileCanvas"></canvas></div>
+        </div>
+    </div><!-- /map-column -->
+    </div><!-- /app-layout -->
 </div>
 
 <div id="settingsModal" class="modal-overlay" style="display:none;" onclick="if(event.target===this)closeSettings()">
@@ -1214,15 +1480,42 @@
             portLabel: 'HTTP Port', applyBtn: 'Apply', countryLabel: 'Country', portInvalid: 'Invalid port', portSaved: 'Server port updated to ',
             invalidIcao: 'Invalid 4-letter ICAO code', routeFailed: 'Route generation failed: ', unknownError: 'Unknown error',
             routeSuccess: 'Route generated ({n} points)', networkError: 'Network error: ', needRoute: 'Please generate a route first',
+            weatherLoading: 'Loading airport weather...',
             fmsExported: 'FMS file exported: ', exportFailed: 'Export failed: ', exportOk: 'Export succeeded',
             pasteRoute: 'Please paste route text', noValidWaypoints: 'No valid waypoints recognized', importedCount: 'Imported {n} waypoints',
             fmsListFailed: 'Failed to read FMS file list', noFmsFiles: 'No .fms files in Output/FMS plans',
             foundFmsFiles: 'Found {n} FMS files', readFailed: 'Read failed: ', routeCleared: 'Route cleared',
             timeSection: 'Departure Time / Estimated Arrival', labelDepTime: 'Departure Time DEP (HH:MM)',
             depTimePlaceholder: 'e.g. 09:30', btnNow: 'Now', btnSyncSim: 'Sync Simulator',
-            labelCruiseSpeed: 'Cruise Speed (kt)', statFlightTime: 'Est. Flight Time',
+            labelCruiseSpeed: 'Cruise Speed (kt)', statFlightTime: 'Est. Flight Time (Block)',
             statEta: 'Est. Arrival', statRemainingDist: 'Remaining Distance', statRemainingTime: 'Remaining Time',
-            simTimeUnavailable: 'Simulator time unavailable'
+            simTimeUnavailable: 'Simulator time unavailable',
+            fuelSection: 'Fuel & Load Planning', fuelAircraft: 'Aircraft Type', fuelPax: 'Passengers',
+            altnLabel: 'Alternate Time (min)',
+            fuelCargo: 'Baggage / Cargo (kg)', fuelCi: 'Cost Index (CI)',
+            fuelWind: 'Wind Component (kt, + tail)', fuelTaxi: 'Taxi Time (min)',
+            fuelApu: 'APU Time (min)', fuelExtra: 'Extra Fuel (kg)',
+            fuelNeedRoute: 'Generate a route first to compute fuel and load planning.',
+            fuelTimeTitle: 'Flight Time & Speed', fuelFuelTitle: 'Fuel Breakdown (kg)', fuelLoadTitle: 'Weights & Load',
+            fuelRouteDist: 'Route Distance', fuelAirTime: 'Air Time', fuelBlockTime: 'Block Time', fuelCruiseGs: 'Cruise GS',
+            fuelCruiseAlt: 'Cruise Altitude', fuelMachTas: 'Cruise Mach / TAS',
+            fuelAvgWind: 'Average Wind', fuelWindComp: 'Wind Component', fuelIsaDev: 'ISA Deviation',
+            fuelWxLoading: 'Sampling route weather...', fuelWxUnavailable: 'Route weather unavailable (wind/ISA set to 0)',
+            fuelTrip: 'Trip Fuel', fuelTaxiFuel: 'Taxi Fuel (incl. APU)', fuelApuFuel: 'APU Fuel',
+            fuelContingency: 'Contingency (5%)', fuelAlternate: 'Alternate', fuelHolding: 'Holding (30 min)',
+            fuelExtraFuel: 'Extra Fuel', fuelBlockFuel: 'Block Fuel',
+            fuelDow: 'DOW', fuelPayload: 'Payload', fuelZfw: 'ZFW', fuelTow: 'TOW', fuelLw: 'LW',
+            fuelMaxPayload: 'Max Payload', fuelMax: 'Max',
+            fuelWarnZfw: 'ZFW exceeds MZFW', fuelWarnTow: 'TOW exceeds MTOW',
+            fuelWarnLw: 'LW exceeds MLW', fuelWarnCap: 'Block fuel exceeds tank capacity',
+            navlogTitle: 'Navlog', windInfoTitle: 'Wind Information', btnCollapse: 'Collapse', btnExpand: 'Expand',
+            navlogLoading: 'Sampling waypoint weather and fuel burn...',
+            thAwy: 'AWY', thFix: 'FIX', thFl: 'FL', thWind: 'WIND', thComp: 'COMP', thTdv: 'TDV',
+            thPbrn: 'PBRN(t)', thEfob: 'EFOB(t)',
+            altChartTitle: 'Altitude Profile', altPlanned: 'Planned', altHistory: 'Flight History', altDistanceAxis: 'Distance (NM)', altAltitudeAxis: 'Altitude (ft)',
+            btnTaxiClear: 'Clear',
+            taxiNoGraph: 'No taxiway data for this airport',
+            taxiDisconnected: 'Selected taxiways are not connected'
         },
         zh: {
             appTitle: 'FMS 航路生成系统',
@@ -1267,15 +1560,40 @@
             portLabel: 'HTTP 端口', applyBtn: '应用', countryLabel: '国家', portInvalid: '无效端口', portSaved: '服务器端口已更新为 ',
             invalidIcao: '请输入有效的4位ICAO代码', routeFailed: '航路生成失败: ', unknownError: '未知错误',
             routeSuccess: '航路生成成功（{n} 个航点）', networkError: '网络错误: ', needRoute: '请先生成航路',
+            weatherLoading: '正在查询机场天气...',
             fmsExported: 'FMS 文件已导出: ', exportFailed: '导出失败: ', exportOk: '导出成功',
             pasteRoute: '请粘贴航路文本', noValidWaypoints: '未识别到有效航点', importedCount: '导入 {n} 个航点',
             fmsListFailed: '读取 FMS 文件列表失败', noFmsFiles: 'Output/FMS plans 目录中没有 .fms 文件',
             foundFmsFiles: '找到 {n} 个 FMS 文件', readFailed: '读取失败: ', routeCleared: '已清空航路',
             timeSection: '出发时间 / 预计到达', labelDepTime: '出发时间 DEP (HH:MM)',
             depTimePlaceholder: '如 09:30', btnNow: '当前时刻', btnSyncSim: '同步模拟器',
-            labelCruiseSpeed: '巡航速度 (kt)', statFlightTime: '预计飞行',
+            labelCruiseSpeed: '巡航速度 (kt)', statFlightTime: '预计飞行 (Block)',
             statEta: '预计到达', statRemainingDist: '剩余航程', statRemainingTime: '剩余飞行',
-            simTimeUnavailable: '无法获取模拟器时间'
+            simTimeUnavailable: '无法获取模拟器时间',
+            fuelSection: '燃油与载重计划', fuelAircraft: '机型', fuelPax: '乘客人数',
+            altnLabel: '备降时长 (min)',
+            fuelCargo: '行李 / 货邮 (kg)', fuelCi: '成本指数 CI',
+            fuelWind: '风分量 (kt，顺风为正)', fuelTaxi: '滑行时间 (min)',
+            fuelApu: 'APU 时间 (min)', fuelExtra: '额外燃油 (kg)',
+            fuelNeedRoute: '请先生成航路，再计算燃油与载重计划。',
+            fuelTimeTitle: '时间与速度', fuelFuelTitle: '燃油分项 (kg)', fuelLoadTitle: '重量与载重',
+            fuelRouteDist: '航路距离', fuelAirTime: '空中时间', fuelBlockTime: '轮挡时间', fuelCruiseGs: '巡航地速',
+            fuelCruiseAlt: '巡航高度', fuelMachTas: '巡航 Mach / TAS',
+            fuelAvgWind: '平均风', fuelWindComp: '风分量', fuelIsaDev: 'ISA 偏差',
+            fuelWxLoading: '正在采样航路天气...', fuelWxUnavailable: '未获取到航路天气（风/ISA 按 0 计算）',
+            fuelTrip: '航程油', fuelTaxiFuel: '滑行油（含 APU）', fuelApuFuel: 'APU 燃油',
+            fuelContingency: '备用油 (5%)', fuelAlternate: '备降油', fuelHolding: '等待油 (30 min)',
+            fuelExtraFuel: '额外燃油', fuelBlockFuel: '轮挡油',
+            fuelDow: '空机重量 DOW', fuelPayload: '业载', fuelZfw: '零油重量 ZFW', fuelTow: '起飞重量 TOW', fuelLw: '着陆重量 LW',
+            fuelMaxPayload: '最大允许业载', fuelMax: '最大',
+            fuelWarnZfw: 'ZFW 超过最大零油重量', fuelWarnTow: 'TOW 超过最大起飞重量',
+            fuelWarnLw: 'LW 超过最大着陆重量', fuelWarnCap: '轮挡油量超过油箱容量',
+            navlogTitle: '航路日志', windInfoTitle: '风信息', btnCollapse: '折叠', btnExpand: '展开', navlogLoading: '正在计算航路风与燃油...',
+            thAwy: '航路', thFix: '航点', thFl: '高度层', thWind: '风', thComp: '风分量', thTdv: '温度偏差', thPbrn: '已耗油(t)', thEfob: '剩余油(t)',
+            altChartTitle: '高度-距离图', altPlanned: '计划剖面', altHistory: '飞行历史', altDistanceAxis: '距离 (NM)', altAltitudeAxis: '高度 (ft)',
+            btnTaxiClear: '清除',
+            taxiNoGraph: '该机场暂无滑行道数据',
+            taxiDisconnected: '所选滑行道不连续'
         }
     };
 
@@ -1296,6 +1614,8 @@
         try { localStorage.setItem('flightmap_theme', currentTheme); } catch (e) {}
         applyTheme();
         if (_map) setTimeout(function () { _map.invalidateSize(); }, 0);
+        if (typeof scheduleSaveSharedSettings === 'function') scheduleSaveSharedSettings();
+        if (typeof renderAltitudeProfile === 'function') setTimeout(renderAltitudeProfile, 0);
     }
 
     let currentLang = 'en';
@@ -1344,6 +1664,7 @@
         if (arrData) { rebuildRunwaySelect('arrRwy', arrData.runways, arrWeather, true); }
         if (_countries.length) populateCountrySelect();
         if (currentWaypoints && currentWaypoints.length) renderTable();
+        updateFuelPlan();
     }
 
     function openSettings() {
@@ -1371,6 +1692,7 @@
         currentLang = (sel && sel.value === 'zh') ? 'zh' : 'en';
         try { localStorage.setItem('flightmap_lang', currentLang); } catch (e) {}
         applyLanguage();
+        if (typeof scheduleSaveSharedSettings === 'function') scheduleSaveSharedSettings();
     }
 
     function toggleMapFullscreen() {
@@ -1724,10 +2046,12 @@
         };
     }
 
-    async function fetchWeather(lat, lon) {
+    async function fetchWeather(lat, lon, icao) {
         if (!isValidCoord(lat, lon)) return null;
         try {
-            const resp = await fetch(`${API_BASE}/weather?lat=${lat.toFixed(6)}&lon=${lon.toFixed(6)}`);
+            let url = `${API_BASE}/weather?lat=${lat.toFixed(6)}&lon=${lon.toFixed(6)}`;
+            if (icao) url += `&icao=${encodeURIComponent(String(icao).toUpperCase())}`;
+            const resp = await fetch(url);
             if (!resp.ok) return null;
             const d = await resp.json();
             if (d && d.valid) return d;
@@ -1803,10 +2127,16 @@
             arrRwyManual = false;
             appTransManual = false;
         }
+        if (depData && isFinite(depData.lat) && isFinite(depData.lon)) {
+            _airportCoords.set(dep, { lat: depData.lat, lon: depData.lon });
+        }
+        if (arrData && isFinite(arrData.lat) && isFinite(arrData.lon)) {
+            _airportCoords.set(arr, { lat: arrData.lat, lon: arrData.lon });
+        }
 
         // 读取游戏内天气（顺序请求），按顶风自动选择可用跑道
-        depWeather = await fetchWeather(depData.lat, depData.lon);
-        arrWeather = await fetchWeather(arrData.lat, arrData.lon);
+        depWeather = await fetchWeather(depData.lat, depData.lon, dep);
+        arrWeather = await fetchWeather(arrData.lat, arrData.lon, arr);
 
         const recDep = rebuildRunwaySelect('depRwy', depData.runways, depWeather, depRwyManual);
         const recArr = rebuildRunwaySelect('arrRwy', arrData.runways, arrWeather, arrRwyManual);
@@ -1817,6 +2147,47 @@
         refreshSidOptions();
         refreshStarOptions();
         refreshAppOptions();
+        syncDefaultTaxiRunway();
+    }
+
+    // Prefetch airport data + weather once both airport codes are complete,
+    // so wind, recommended runway and SID/STAR/APP options are ready before generating the route.
+    let _prefetchPromise = null;
+    let _prefetchTimer = null;
+    let _prefetchInputKey = '';
+
+    function prefetchAirportData() {
+        if (_loading) return Promise.resolve();
+        if (_prefetchTimer) { clearTimeout(_prefetchTimer); _prefetchTimer = null; }
+        if (_prefetchPromise) {
+            return _prefetchPromise.then(function() {
+                if (!_loading) return prefetchAirportData();
+            });
+        }
+        _prefetchPromise = (async () => {
+            const dep = await resolveAirportCode('depAirport');
+            const arr = await resolveAirportCode('arrAirport');
+            if (!/^[A-Z0-9]{4}$/.test(dep) || !/^[A-Z0-9]{4}$/.test(arr)) return;
+            const key = dep + '|' + arr;
+            if (key === _prefetchInputKey && dep === currentDep && arr === currentArr && depData && arrData) return;
+            _prefetchInputKey = key;
+            const wi = document.getElementById('weatherInfo');
+            if (wi) wi.textContent = t('weatherLoading');
+            try {
+                await loadAirportData(dep, arr);
+            } catch (e) {
+                if (_prefetchInputKey === key && wi) wi.textContent = '';
+            }
+        })().finally(function() { _prefetchPromise = null; });
+        return _prefetchPromise;
+    }
+
+    function schedulePrefetchAirportData() {
+        if (_prefetchTimer) clearTimeout(_prefetchTimer);
+        _prefetchTimer = setTimeout(function() {
+            _prefetchTimer = null;
+            prefetchAirportData();
+        }, 400);
     }
 
     function refreshSidOptions() {
@@ -1922,7 +2293,6 @@
         const etaEl = document.getElementById('statEta');
         const remDistEl = document.getElementById('statRemainingDist');
         const remTimeEl = document.getElementById('statRemainingTime');
-        const speed = parseFloat((document.getElementById('cruiseSpeedInput') || {}).value) || 420;
         const routeNm = computeRouteDistanceNm();
         if (!currentWaypoints || currentWaypoints.length < 2 || routeNm <= 0) {
             flightEl.textContent = '–';
@@ -1931,13 +2301,21 @@
             remTimeEl.textContent = '–';
             return;
         }
-        const totalMin = routeNm / speed * 60;
+        const plan = _lastFuelPlan;
+        const totalMin = (plan && plan.blockTimeMin > 0) ? plan.blockTimeMin : (routeNm / 420 * 60);
         flightEl.textContent = formatHoursMinutes(totalMin);
         const depMin = parseDepTimeMinutes(document.getElementById('depTimeInput').value);
+        // ETA = departure time + computed block time; fixed after planning, not updated with flight progress
         etaEl.textContent = (depMin === null) ? '–' : formatClockTime(depMin + totalMin);
         const remNm = computeRemainingNm(_acPos.lat, _acPos.lon);
         remDistEl.textContent = remNm.toFixed(0) + ' NM';
-        remTimeEl.textContent = formatHoursMinutes(remNm / speed * 60);
+        const gs = (plan && plan.cruiseGsKt > 50) ? plan.cruiseGsKt : 420;
+        let remMin = remNm / gs * 60;
+        if (plan && plan.blockTimeMin > 0) {
+            const elapsedMin = (_acFlightTimeSec > 0) ? (_acFlightTimeSec / 60) : 0;
+            remMin = Math.max(Math.max(0, plan.blockTimeMin - elapsedMin), remMin);
+        }
+        remTimeEl.textContent = formatHoursMinutes(remMin);
     }
 
     function setDepTimeNow() {
@@ -1951,6 +2329,7 @@
         try {
             const resp = await fetch(apiBaseUrl() + '/aircraft');
             const data = await resp.json();
+            if (data && typeof data.flight_time === 'number' && isFinite(data.flight_time)) _acFlightTimeSec = data.flight_time;
             if (data && typeof data.sim_time === 'number' && isFinite(data.sim_time)) {
                 const sec = ((data.sim_time % 86400) + 86400) % 86400;
                 const h = Math.floor(sec / 3600);
@@ -1966,15 +2345,40 @@
         }
     }
 
+    // ========== IATA 三字码识别 ==========
+    let _iataIndexPromise = null;
+    function loadIataIndex() {
+        if (!_iataIndexPromise) {
+            _iataIndexPromise = fetch('assets/geojson/iata_index.json')
+                .then(r => r.ok ? r.json() : {})
+                .catch(() => ({}));
+        }
+        return _iataIndexPromise;
+    }
+
+    async function resolveAirportCode(inputId) {
+        const el = document.getElementById(inputId);
+        el.value = el.value.trim().toUpperCase().slice(0, 4);
+        if (el.value.length === 3) {
+            const map = await loadIataIndex();
+            const icao = map[el.value];
+            if (icao) el.value = icao;
+        }
+        return el.value;
+    }
+
     async function queryRoute() {
         console.log('[FlightMap] queryRoute() called');
         if (_loading) { console.log('[FlightMap] queryRoute: already loading'); return; }
-        const dep = document.getElementById('depAirport').value.trim().toUpperCase();
-        const arr = document.getElementById('arrAirport').value.trim().toUpperCase();
+        const dep = await resolveAirportCode('depAirport');
+        const arr = await resolveAirportCode('arrAirport');
         console.log('[FlightMap] queryRoute: dep=' + dep + ' arr=' + arr);
         if (!dep || !arr || dep.length!==4 || arr.length!==4) {
             showToast(t('invalidIcao'), 'error');
             return;
+        }
+        if (_prefetchPromise) {
+            try { await _prefetchPromise; } catch (e) {}
         }
 
         _loading = true;
@@ -2025,7 +2429,6 @@
             
             document.getElementById('flightPlanCard').style.display = 'block';
             document.getElementById('legCard').style.display = 'block';
-            document.getElementById('mapCard').style.display = 'block';
             setTimeout(() => renderMap(), 50); // 确保卡片显示后再初始化地图
             showToast(t('routeSuccess').replace('{n}', currentWaypoints.length), 'success');
         } catch (e) {
@@ -2075,6 +2478,9 @@
 
     function onDepRwyChange() {
         depRwyManual = true;
+        if (_taxiState.icao && _taxiState.icao === currentDep && !_taxiState.runwayManual) {
+            _taxiState.runway = '';
+        }
         refreshSidOptions();
         queryRoute();
     }
@@ -2121,6 +2527,7 @@
             document.getElementById('totalNm').textContent = '0.0';
             document.getElementById('totalKm').textContent = '0.0';
             updateTimeInfo();
+            updateFuelPlan();
             return;
         }
         let total = 0;
@@ -2151,6 +2558,7 @@
         document.getElementById('totalNm').textContent = total.toFixed(1);
         document.getElementById('totalKm').textContent = (total * 1.852).toFixed(1);
         updateTimeInfo();
+        updateFuelPlan();
     }
 
     // ========== 飞行计划文本 ==========
@@ -2301,8 +2709,8 @@
             showToast(t('needRoute'), 'error');
             return;
         }
-        const dep = document.getElementById('depAirport').value.trim().toUpperCase() || 'ZZZZ';
-        const arr = document.getElementById('arrAirport').value.trim().toUpperCase() || 'ZZZZ';
+        const dep = (await resolveAirportCode('depAirport')) || 'ZZZZ';
+        const arr = (await resolveAirportCode('arrAirport')) || 'ZZZZ';
         const cycle = document.getElementById('cycleDisplay').textContent || '2606';
         const depRwy = document.getElementById('depRwy').value || '';
         const arrRwy = document.getElementById('arrRwy').value || '';
@@ -2401,7 +2809,6 @@
         renderLegTable();
         document.getElementById('flightPlanCard').style.display = 'block';
         document.getElementById('legCard').style.display = 'block';
-        document.getElementById('mapCard').style.display = 'block';
         setTimeout(() => renderMap(), 50);
         showToast(t('importedCount').replace('{n}', waypoints.length), 'success');
     }
@@ -2454,6 +2861,1537 @@
         area.style.display = area.style.display === 'none' ? 'block' : 'none';
     }
 
+    // ========== 滑行路线（按 ATC 指令手动选择滑行道并高亮） ==========
+    const _taxiGraphCache = new Map();
+    const _taxiGraphPromises = new Map();
+    const _taxiState = { icao: '', gate: '', names: [], runway: '', runwayManual: false };
+    let _taxiGraph = null;
+    let _taxiHighlightGroup = null;
+
+    function taxiDistMeters(lon1, lat1, lon2, lat2) {
+        const latRad = (lat1 + lat2) / 2 * Math.PI / 180;
+        const dx = (lon1 - lon2) * 111320 * Math.cos(latRad);
+        const dy = (lat1 - lat2) * 110540;
+        return Math.sqrt(dx * dx + dy * dy);
+    }
+
+    function projectPointToSegmentMeters(plon, plat, a, b) {
+        const latRad = (plat + (a[1] + b[1]) / 2) / 2 * Math.PI / 180;
+        const mx = 111320 * Math.cos(latRad), my = 110540;
+        const ax = (a[0] - plon) * mx, ay = (a[1] - plat) * my;
+        const bx = (b[0] - plon) * mx, by = (b[1] - plat) * my;
+        const dx = bx - ax, dy = by - ay;
+        const len2 = dx * dx + dy * dy;
+        let k = len2 > 0 ? -(ax * dx + ay * dy) / len2 : 0;
+        k = Math.max(0, Math.min(1, k));
+        const px = ax + k * dx, py = ay + k * dy;
+        return {
+            dist: Math.hypot(px, py),
+            lon: plon + (ax + k * dx) / mx,
+            lat: plat + (ay + k * dy) / my
+        };
+    }
+
+    const _airportCoords = new Map();
+
+    async function getAirportCoordsForTaxi(icao) {
+        if (_airportCoords.has(icao)) return _airportCoords.get(icao);
+        try {
+            let data = null;
+            if (window.navApi && window.navApi.getAirport) {
+                data = await window.navApi.getAirport(icao);
+            } else {
+                const r = await fetch(API_BASE + '/airport/' + icao);
+                if (r.ok) {
+                    const j = await r.json();
+                    data = j && (j.data || j);
+                }
+            }
+            if (data && isFinite(data.lat) && isFinite(data.lon)) {
+                const c = { lat: data.lat, lon: data.lon };
+                _airportCoords.set(icao, c);
+                return c;
+            }
+        } catch (e) {}
+        return null;
+    }
+
+    async function loadGeoTileJson(file, cell, tileDir) {
+        tileDir = tileDir || 'tiled';
+        const cacheKey = tileDir + '|' + file + '|' + cell;
+        const cached = getCachedGeoData(cacheKey);
+        if (cached) return cached;
+        const layerName = file.replace(/\.geojson$/, '');
+        try {
+            const r = await fetch('assets/geojson/' + tileDir + '/' + layerName + '/' + cell + '.json');
+            if (!r.ok) return null;
+            const text = await r.text();
+            const data = JSON.parse(text);
+            if (data && data.features) setCachedGeoData(cacheKey, data, text.length);
+            return data;
+        } catch (e) {
+            return null;
+        }
+    }
+
+    // 复用已生成的 airport_taxiways / gate_labels 分块数据构建滑行图，
+    // 节点按端点坐标去重编号（同一节点在各边中坐标完全相同）。
+    function buildTaxiGraphFromFeatures(icao, twFeatures, gateFeatures, rwFeatures) {
+        const edges = [];
+        const edgeSeen = new Set();
+        const nodes = {};
+        for (const f of twFeatures || []) {
+            const p = (f && f.properties) || {};
+            if (p.icao !== icao) continue;
+            const coords = f.geometry && f.geometry.coordinates;
+            if (!coords || coords.length < 2) continue;
+            const A = coords[0], B = coords[1];
+            const ka = A[0] + ',' + A[1];
+            const kb = B[0] + ',' + B[1];
+            const key = ka < kb ? (ka + '|' + kb) : (kb + '|' + ka);
+            if (edgeSeen.has(key)) continue;
+            edgeSeen.add(key);
+            nodes[ka] = A;
+            nodes[kb] = B;
+            edges.push({
+                a: ka, b: kb, type: 'taxiway', name: p.name || '', dir: '',
+                A: A, B: B, length: taxiDistMeters(A[0], A[1], B[0], B[1])
+            });
+        }
+        const gates = [];
+        const gateSeen = new Set();
+        for (const f of gateFeatures || []) {
+            const p = (f && f.properties) || {};
+            if (p.icao !== icao) continue;
+            const c = f.geometry && f.geometry.coordinates;
+            const name = String(p.name || '');
+            if (!c || !name || gateSeen.has(name)) continue;
+            gateSeen.add(name);
+            gates.push({ name: name, lon: c[0], lat: c[1], hdg: 0 });
+        }
+        const nameSet = new Set();
+        for (const e of edges) if (e.name) nameSet.add(e.name);
+        const names = Array.from(nameSet).sort((x, y) => x.localeCompare(y, undefined, { numeric: true }));
+        const runways = [];
+        for (const f of rwFeatures || []) {
+            const p = (f && f.properties) || {};
+            if (p.icao !== icao) continue;
+            const coords = f.geometry && f.geometry.coordinates;
+            if (!coords || coords.length < 2) continue;
+            runways.push({
+                A: [coords[0][0], coords[0][1]],
+                B: [coords[1][0], coords[1][1]],
+                name: (p.rwy1 || '') + '/' + (p.rwy2 || '')
+            });
+        }
+        return { icao: icao, nodes: nodes, edges: edges, gates: gates, names: names, runways: runways };
+    }
+
+    function loadTaxiGraph(icao) {
+        icao = String(icao || '').trim().toUpperCase();
+        if (!/^[A-Z0-9]{4}$/.test(icao)) return Promise.resolve(null);
+        if (_taxiGraphCache.has(icao)) return Promise.resolve(_taxiGraphCache.get(icao));
+        if (_taxiGraphPromises.has(icao)) return _taxiGraphPromises.get(icao);
+        const p = (async () => {
+            try {
+                const coords = await getAirportCoordsForTaxi(icao);
+                if (!coords) return null;
+                const cx = Math.floor(coords.lon / 5);
+                const cy = Math.floor(coords.lat / 5);
+                const cells = [cx + '_' + cy];
+                // 机场靠近/跨越 5° 切片边界时，补充相邻分块
+                const margin = 0.15;
+                if (cx > -36 && coords.lon - cx * 5 < margin) cells.push((cx - 1) + '_' + cy);
+                if (cx < 35 && (cx + 1) * 5 - coords.lon < margin) cells.push((cx + 1) + '_' + cy);
+                if (cy > -18 && coords.lat - cy * 5 < margin) cells.push(cx + '_' + (cy - 1));
+                if (cy < 17 && (cy + 1) * 5 - coords.lat < margin) cells.push(cx + '_' + (cy + 1));
+                const twFeatures = [];
+                const gateFeatures = [];
+                const rwFeatures = [];
+                for (const cell of cells) {
+                    const [tw, gl, rw] = await Promise.all([
+                        loadGeoTileJson('airport_taxiways.geojson', cell, 'tiled'),
+                        loadGeoTileJson('gate_labels.geojson', cell, 'tiled'),
+                        loadGeoTileJson('runways.geojson', cell, 'tiled')
+                    ]);
+                    if (tw && tw.features) twFeatures.push(...tw.features);
+                    if (gl && gl.features) gateFeatures.push(...gl.features);
+                    if (rw && rw.features) rwFeatures.push(...rw.features);
+                }
+                const g = buildTaxiGraphFromFeatures(icao, twFeatures, gateFeatures, rwFeatures);
+                if (!g.edges.length) return null;
+                _taxiGraphCache.set(icao, g);
+                return g;
+            } catch (e) {
+                return null;
+            }
+        })().then(g => {
+            _taxiGraphPromises.delete(icao);
+            return g;
+        });
+        _taxiGraphPromises.set(icao, p);
+        return p;
+    }
+
+    function taxiNameComponents(g, name) {
+        const edges = g.edges.filter(e => e.name === name);
+        if (!edges.length) return [];
+        const parent = new Map();
+        const find = x => {
+            let p = parent.get(x);
+            if (p === undefined) { parent.set(x, x); return x; }
+            if (p !== x) { p = find(p); parent.set(x, p); }
+            return p;
+        };
+        for (const e of edges) {
+            const ra = find(e.a), rb = find(e.b);
+            if (ra !== rb) parent.set(ra, rb);
+        }
+        const groups = new Map();
+        for (const e of edges) {
+            const r = find(e.a);
+            if (!groups.has(r)) groups.set(r, []);
+            groups.get(r).push(e);
+        }
+        return Array.from(groups.values());
+    }
+
+    function componentAdjacency(comp) {
+        const adj = new Map();
+        for (const e of comp) {
+            if (!adj.has(e.a)) adj.set(e.a, []);
+            if (!adj.has(e.b)) adj.set(e.b, []);
+            adj.get(e.a).push({ to: e.b, edge: e });
+            adj.get(e.b).push({ to: e.a, edge: e });
+        }
+        return adj;
+    }
+
+    function shortestEdgePath(adj, start, end) {
+        if (start === end) return { edges: [], dist: 0 };
+        const dist = new Map([[start, 0]]);
+        const prev = new Map();
+        const done = new Set();
+        const queue = [{ n: start, d: 0 }];
+        while (queue.length) {
+            let bi = 0;
+            for (let i = 1; i < queue.length; i++) if (queue[i].d < queue[bi].d) bi = i;
+            const cur = queue.splice(bi, 1)[0];
+            if (done.has(cur.n)) continue;
+            done.add(cur.n);
+            if (cur.n === end) break;
+            for (const { to, edge } of adj.get(cur.n) || []) {
+                const nd = cur.d + edge.length;
+                if (!dist.has(to) || nd < dist.get(to)) {
+                    dist.set(to, nd);
+                    prev.set(to, { node: cur.n, edge: edge });
+                    queue.push({ n: to, d: nd });
+                }
+            }
+        }
+        if (!prev.has(end)) return null;
+        const edges = [];
+        let n = end;
+        while (n !== start) {
+            const p = prev.get(n);
+            if (!p) return null;
+            edges.push(p.edge);
+            n = p.node;
+        }
+        edges.reverse();
+        return { edges: edges, dist: dist.get(end) };
+    }
+
+    function findTaxiJunction(compA, compB, nodes) {
+        const setA = new Set();
+        for (const e of compA) { setA.add(e.a); setA.add(e.b); }
+        const setB = new Set();
+        for (const e of compB) { setB.add(e.a); setB.add(e.b); }
+        for (const nd of setB) {
+            if (setA.has(nd)) return { nodeA: nd, nodeB: nd, shared: true, dist: 0 };
+        }
+        let best = null;
+        for (const a of setA) {
+            const P = nodes[a];
+            if (!P) continue;
+            for (const b of setB) {
+                const Q = nodes[b];
+                if (!Q) continue;
+                const d = taxiDistMeters(P[0], P[1], Q[0], Q[1]);
+                if (!best || d < best.dist) best = { nodeA: a, nodeB: b, shared: false, dist: d };
+            }
+        }
+        return best;
+    }
+
+    function runwayTokenMatch(runwayName, token) {
+        if (!runwayName || !token) return false;
+        return String(runwayName).toUpperCase().split('/').some(x => x.trim() === token);
+    }
+
+    function taxiRunwayContactNodes(g, comp, targetRunways) {
+        const runways = targetRunways && targetRunways.length ? targetRunways : (g.runways || []);
+        if (!runways.length) return [];
+        const contact = new Set();
+        for (const e of comp) {
+            for (const nid of [e.a, e.b]) {
+                if (contact.has(nid)) continue;
+                const P = g.nodes[nid];
+                if (!P) continue;
+                for (const r of runways) {
+                    if (projectPointToSegmentMeters(P[0], P[1], r.A, r.B).dist <= 8) {
+                        contact.add(nid);
+                        break;
+                    }
+                }
+            }
+        }
+        return Array.from(contact);
+    }
+
+    // 按 ATC 顺序选择滑行道：同名多段时优先与上一段相连的分量；
+    // 每条滑行道只高亮实际经过的部分：起点为机位投影或与上一条的交点，
+    // 终点为与下一条的交点；指定出发跑道时，最后一条在接触该跑道的位置截止，
+    // 中途穿越其他跑道时继续高亮（不会提前截止）。
+    function selectTaxiEdges(g, gate, names, runwayToken) {
+        const selected = [];
+        let leadIn = null;
+        let disconnected = false;
+        const targetRunways = runwayToken && g.runways
+            ? g.runways.filter(r => runwayTokenMatch(r.name, runwayToken))
+            : [];
+        const useSpecificRunway = targetRunways.length > 0;
+
+        // 1. 解析每条滑行道对应的连通分量
+        const chosen = [];
+        for (const name of names) {
+            const comps = taxiNameComponents(g, name);
+            if (!comps.length) continue;
+            if (!chosen.length) {
+                if (gate) {
+                    let best = null;
+                    for (const comp of comps) {
+                        for (const e of comp) {
+                            const p = projectPointToSegmentMeters(gate.lon, gate.lat, e.A, e.B);
+                            if (!best || p.dist < best.dist) best = { dist: p.dist, comp: comp, edge: e, point: p };
+                        }
+                    }
+                    chosen.push({ name: name, comp: best.comp });
+                    leadIn = { lon: best.point.lon, lat: best.point.lat, edge: best.edge, dist: best.dist };
+                } else {
+                    chosen.push({ name: name, comp: comps[0] });
+                }
+            } else {
+                const prevNodes = new Set();
+                for (const e of chosen[chosen.length - 1].comp) { prevNodes.add(e.a); prevNodes.add(e.b); }
+                let comp = comps.find(c => c.some(e => prevNodes.has(e.a) || prevNodes.has(e.b)));
+                if (!comp) {
+                    let best = null;
+                    for (const c of comps) {
+                        for (const e of c) {
+                            for (const nid of [e.a, e.b]) {
+                                const P = g.nodes[nid];
+                                if (!P) continue;
+                                let dmin = Infinity;
+                                for (const pid of prevNodes) {
+                                    const Q = g.nodes[pid];
+                                    if (!Q) continue;
+                                    const d = taxiDistMeters(P[0], P[1], Q[0], Q[1]);
+                                    if (d < dmin) dmin = d;
+                                }
+                                if (!best || dmin < best.d) best = { d: dmin, comp: c };
+                            }
+                        }
+                    }
+                    comp = best ? best.comp : comps[0];
+                }
+                chosen.push({ name: name, comp: comp });
+            }
+        }
+        if (!chosen.length) return { edges: selected, leadIn: leadIn, disconnected: disconnected };
+
+        // 2. 相邻滑行道之间的交点
+        const junctions = [];
+        for (let i = 0; i < chosen.length - 1; i++) {
+            const j = findTaxiJunction(chosen[i].comp, chosen[i + 1].comp, g.nodes);
+            if (j && !j.shared && j.dist > 150) disconnected = true;
+            junctions.push(j);
+        }
+
+        // 3. 对每个分量截取实际经过的子路径
+        for (let i = 0; i < chosen.length; i++) {
+            const comp = chosen[i].comp;
+            const adj = componentAdjacency(comp);
+            const entry = i > 0 ? (junctions[i - 1] ? junctions[i - 1].nodeB : null) : null;
+            let exit = i < chosen.length - 1 ? (junctions[i] ? junctions[i].nodeA : null) : null;
+
+            if (i === chosen.length - 1) {
+                // 最后一条：指定出发跑道时只在其接触点截止（穿越其他跑道不截断）；
+                // 未指定时退回首次接触任意跑道的位置。
+                const contacts = useSpecificRunway
+                    ? taxiRunwayContactNodes(g, comp, targetRunways)
+                    : taxiRunwayContactNodes(g, comp, null);
+                if (contacts.length) {
+                    let best = null;
+                    for (const cNode of contacts) {
+                        let total = Infinity;
+                        if (i === 0 && leadIn) {
+                            for (const endNode of [leadIn.edge.a, leadIn.edge.b]) {
+                                const path = shortestEdgePath(adj, endNode, cNode);
+                                const E = g.nodes[endNode];
+                                if (!path || !E) continue;
+                                total = Math.min(total, path.dist + taxiDistMeters(leadIn.lon, leadIn.lat, E[0], E[1]));
+                            }
+                        } else if (entry) {
+                            const path = shortestEdgePath(adj, entry, cNode);
+                            if (path) total = path.dist;
+                        }
+                        if (total < Infinity && (!best || total < best.total)) best = { node: cNode, total: total };
+                    }
+                    if (best) exit = best.node;
+                }
+            }
+
+            // 第一段有机位投影：从投影点沿所在边向终点方向截取
+            if (i === 0 && leadIn && exit) {
+                const e0 = leadIn.edge;
+                const proj = [leadIn.lon, leadIn.lat];
+                let best = null;
+                for (const endNode of [e0.a, e0.b]) {
+                    const path = shortestEdgePath(adj, endNode, exit);
+                    const E = g.nodes[endNode];
+                    if (!path || !E) continue;
+                    const partial = taxiDistMeters(proj[0], proj[1], E[0], E[1]);
+                    const total = partial + path.dist;
+                    if (!best || total < best.total) best = { total: total, E: E, partial: partial, path: path };
+                }
+                if (best) {
+                    if (best.partial > 0.5) {
+                        selected.push({
+                            a: 'gate', b: 'gate', type: 'taxiway', name: chosen[i].name, dir: '',
+                            A: proj, B: best.E, length: best.partial
+                        });
+                    }
+                    for (const e of best.path.edges) selected.push(e);
+                } else {
+                    for (const e of comp) selected.push(e);
+                }
+                continue;
+            }
+
+            if (entry && exit) {
+                const path = shortestEdgePath(adj, entry, exit);
+                if (path) {
+                    for (const e of path.edges) selected.push(e);
+                } else {
+                    for (const e of comp) selected.push(e);
+                }
+            } else {
+                for (const e of comp) selected.push(e);
+            }
+        }
+        return { edges: selected, leadIn: leadIn, disconnected: disconnected };
+    }
+
+    // 默认使用当前航路的出发跑道（仅当滑行选择的机场就是出发机场且用户未手动选择跑道时）
+    function syncDefaultTaxiRunway() {
+        if (_taxiState.runwayManual || _taxiState.runway) return;
+        if (!_taxiState.icao || _taxiState.icao !== currentDep) return;
+        const g = _taxiGraph && _taxiGraph.icao === _taxiState.icao ? _taxiGraph : null;
+        if (!g || !g.runways || !g.runways.length) return;
+        const sel = document.getElementById('depRwy');
+        const token = sel ? String(sel.value || '').toUpperCase().replace(/^RW/i, '').trim() : '';
+        if (!token || token === 'DEFAULT') return;
+        if (!g.runways.some(r => runwayTokenMatch(r.name, token))) return;
+        _taxiState.runway = token;
+        renderTaxiHighlight();
+    }
+
+    function renderTaxiHighlight() {
+        if (_taxiHighlightGroup) _taxiHighlightGroup.clearLayers();
+        const barEl = document.getElementById('taxiBar');
+        const chipsEl = document.getElementById('taxiChips');
+        const statusEl = document.getElementById('taxiStatus');
+        if (chipsEl) {
+            let html = _taxiState.names.map((n, i) =>
+                '<span class="taxi-chip" onclick="removeTaxiwayAt(' + i + ')" title="' + escapeHtml(n) + '">' +
+                '<span class="chip-idx">' + (i + 1) + '</span>' + escapeHtml(n) +
+                ' <span class="chip-idx">✕</span></span>'
+            ).join('');
+            if (_taxiState.runway) {
+                html += '<span class="taxi-chip taxi-chip-rwy" onclick="clearTaxiRunway()" title="Runway ' +
+                    escapeHtml(_taxiState.runway) + '"><span class="chip-idx">RWY</span>' +
+                    escapeHtml(_taxiState.runway) + ' <span class="chip-idx">✕</span></span>';
+            }
+            chipsEl.innerHTML = html;
+        }
+        const g = _taxiGraph && _taxiGraph.icao === _taxiState.icao ? _taxiGraph : null;
+        if (barEl) {
+            barEl.style.display = (_taxiState.icao && (_taxiState.names.length || _taxiState.gate || _taxiState.runway || !g)) ? 'flex' : 'none';
+        }
+        if (!g) {
+            if (statusEl) statusEl.textContent = _taxiState.icao ? (_taxiState.icao + ' · ' + t('taxiNoGraph')) : '';
+            return;
+        }
+        const gate = _taxiState.gate
+            ? g.gates.find(x => x.name.toUpperCase() === _taxiState.gate.toUpperCase())
+            : null;
+        const res = selectTaxiEdges(g, gate, _taxiState.names, _taxiState.runway);
+        if (_taxiHighlightGroup && _map) {
+            for (const e of res.edges) {
+                L.polyline([[e.A[1], e.A[0]], [e.B[1], e.B[0]]], {
+                    pane: 'taxiPane', color: '#ffffff', weight: 5, opacity: 0.95,
+                    lineCap: 'round', lineJoin: 'round', interactive: false
+                }).addTo(_taxiHighlightGroup);
+            }
+            if (gate) {
+                L.circleMarker([gate.lat, gate.lon], {
+                    pane: 'taxiPane', radius: 4, color: '#ffffff', weight: 1,
+                    fillColor: '#ffffff', fillOpacity: 0.95, interactive: false
+                }).addTo(_taxiHighlightGroup);
+            }
+            if (gate && res.leadIn && res.edges.length) {
+                L.polyline([[gate.lat, gate.lon], [res.leadIn.lat, res.leadIn.lon]], {
+                    pane: 'taxiPane', color: '#ffffff', weight: 2.5, opacity: 0.9,
+                    dashArray: '6 6', interactive: false
+                }).addTo(_taxiHighlightGroup);
+            }
+        }
+        if (statusEl) {
+            if (!res.edges.length) {
+                let txt = g.icao;
+                if (gate) txt += ' · ' + gate.name;
+                if (_taxiState.runway) txt += ' · RWY ' + _taxiState.runway;
+                statusEl.textContent = (gate || _taxiState.runway) ? txt : '';
+            } else {
+                let len = 0;
+                for (const e of res.edges) len += e.length;
+                let txt = g.icao + (gate ? ' · ' + gate.name : '') + ' · ' +
+                    _taxiState.names.length + ' · ' + (len / 1000).toFixed(2) + ' km';
+                if (_taxiState.runway) txt += ' · RWY ' + _taxiState.runway;
+                if (res.disconnected) txt += ' · ' + t('taxiDisconnected');
+                statusEl.textContent = txt;
+            }
+        }
+    }
+
+    async function ensureTaxiAirport(icao) {
+        icao = String(icao || '').trim().toUpperCase();
+        if (!/^[A-Z0-9]{4}$/.test(icao)) return null;
+        if (_taxiState.icao === icao && _taxiGraph && _taxiGraph.icao === icao) return _taxiGraph;
+        if (_taxiState.icao !== icao) {
+            _taxiState.icao = icao;
+            _taxiState.gate = '';
+            _taxiState.names = [];
+            _taxiState.runway = '';
+            _taxiState.runwayManual = false;
+            _taxiGraph = null;
+            renderTaxiHighlight();
+        }
+        const g = await loadTaxiGraph(icao);
+        if (_taxiState.icao !== icao) return null;
+        if (g) {
+            _taxiGraph = g;
+            syncDefaultTaxiRunway();
+        }
+        renderTaxiHighlight();
+        return g;
+    }
+
+    // 点击地图上的滑行道线或名称：切换该滑行道的选中状态（按点击顺序组成 ATC 滑行序列）
+    async function onTaxiwayMapClick(icao, name) {
+        icao = String(icao || '').trim().toUpperCase();
+        name = String(name || '').toUpperCase();
+        if (!name) return;
+        const g = await ensureTaxiAirport(icao);
+        if (!g || _taxiState.icao !== icao) return;
+        const match = g.names.find(n => n.toUpperCase() === name);
+        if (!match) return;
+        const idx = _taxiState.names.indexOf(match);
+        if (idx >= 0) _taxiState.names.splice(idx, 1);
+        else _taxiState.names.push(match);
+        renderTaxiHighlight();
+    }
+
+    // 点击地图上的机位名：设置/取消机位（用于绘制机位引出线）
+    async function onGateMapClick(icao, name) {
+        icao = String(icao || '').trim().toUpperCase();
+        name = String(name || '');
+        if (!name) return;
+        const g = await ensureTaxiAirport(icao);
+        if (!g || _taxiState.icao !== icao) return;
+        const gate = g.gates.find(x => x.name.toUpperCase() === name.toUpperCase());
+        if (!gate) return;
+        _taxiState.gate = (_taxiState.gate === gate.name) ? '' : gate.name;
+        renderTaxiHighlight();
+    }
+
+    // 点击地图上的跑道号：设置/取消出发跑道（最后一条滑行道在接触该跑道处截止，穿越其他跑道时继续）
+    async function onRunwayMapClick(icao, name) {
+        icao = String(icao || '').trim().toUpperCase();
+        const token = String(name || '').trim().toUpperCase();
+        if (!token) return;
+        const g = await ensureTaxiAirport(icao);
+        if (!g || _taxiState.icao !== icao) return;
+        if (g.runways && g.runways.length && !g.runways.some(r => runwayTokenMatch(r.name, token))) return;
+        _taxiState.runway = (_taxiState.runway === token) ? '' : token;
+        _taxiState.runwayManual = true;
+        renderTaxiHighlight();
+    }
+
+    function clearTaxiRunway() {
+        _taxiState.runway = '';
+        _taxiState.runwayManual = true;
+        renderTaxiHighlight();
+    }
+
+    function removeTaxiwayAt(idx) {
+        if (idx < 0 || idx >= _taxiState.names.length) return;
+        _taxiState.names.splice(idx, 1);
+        renderTaxiHighlight();
+    }
+
+    function clearTaxiSelection() {
+        _taxiState.gate = '';
+        _taxiState.names = [];
+        _taxiState.runway = '';
+        _taxiState.runwayManual = false;
+        syncDefaultTaxiRunway();
+        renderTaxiHighlight();
+    }
+
+    // ========== 燃油与载重计划（多机型，基于 aerox 导出表） ==========
+    const FUEL_PAX_WEIGHT_KG = 100;
+    const FUEL_CLIMB_TIME_FACTOR = 1.2;
+    const FUEL_DESCENT_TIME_FACTOR = 1.2;
+    const FUEL_APU_KG_PER_HOUR = 130;
+    const FUEL_CONTINGENCY_PCT = 0.05;
+    const FUEL_GO_AROUND_KG = 180;
+    const FUEL_HOLDING_MIN = 30;
+    const FUEL_HOLDING_AGL_FT = 2500;
+    const FUEL_CI_MACH_TABLE = [
+        [0, 0.764], [9, 0.764], [20, 0.779], [30, 0.779], [40, 0.786],
+        [50, 0.790], [60, 0.796], [80, 0.800], [100, 0.802]
+    ];
+
+    let _fuelIndex = null;
+    let _fuelIndexPromise = null;
+    let _fuelModel = null;
+    let _fuelModelIcao = '';
+    const _fuelModelCache = new Map();
+    let _airportElevations = null;
+    let _airportElevationsPromise = null;
+    let _lastFuelPlan = null;
+    let _fuelWeatherSeq = 0;
+    let _navlogSeq = 0;
+    const _wxPointCache = new Map();
+    const _routeWxCache = new Map();
+
+    function fuelIsaTempK(altFt) {
+        const a = Math.max(0, altFt);
+        if (a > 36089) return 216.65;
+        return 288.15 - 0.0019812 * a;
+    }
+
+    function fuelIsaTempC(altFt) {
+        return fuelIsaTempK(altFt) - 273.15;
+    }
+
+    function fuelTasForMach(mach, altFt, isaDevC) {
+        const temp = Math.max(180, fuelIsaTempK(altFt) + (isaDevC || 0));
+        const aMps = Math.sqrt(1.4 * 287.05287 * temp);
+        return mach * aMps * 1.9438444924406;
+    }
+
+    function fuelIsaTasKt(iasKt, altFt) {
+        const h = Math.max(0, altFt) * 0.3048;
+        const temp = Math.max(288.15 - 0.0019812 * Math.min(h / 0.3048, 36089), 216.65);
+        const pRatio = Math.pow(temp / 288.15, 5.25588);
+        const rhoRatio = pRatio * (288.15 / temp);
+        return iasKt / Math.sqrt(Math.max(rhoRatio, 0.02));
+    }
+
+    function fuelTableInterp(table, coords) {
+        if (!table || !table.fuelKgH) return 0;
+        const dims = table.dims;
+        const brackets = [];
+        const strides = new Array(dims.length);
+        let stride = 1;
+        for (let d = dims.length - 1; d >= 0; d--) {
+            strides[d] = stride;
+            stride *= table[dims[d]].length;
+        }
+        for (let d = 0; d < dims.length; d++) {
+            const grid = table[dims[d]];
+            let x = coords[dims[d]];
+            if (!isFinite(x)) x = grid[0];
+            let i0 = 0, i1 = 0, t = 0;
+            if (x <= grid[0]) {
+                i0 = i1 = 0;
+            } else if (x >= grid[grid.length - 1]) {
+                i0 = i1 = grid.length - 1;
+            } else {
+                for (let i = 1; i < grid.length; i++) {
+                    if (x <= grid[i]) {
+                        i0 = i - 1; i1 = i;
+                        t = (x - grid[i0]) / (grid[i1] - grid[i0]);
+                        break;
+                    }
+                }
+            }
+            brackets.push({ i0: i0, i1: i1, t: t });
+        }
+        let acc = 0;
+        const vals = table.fuelKgH;
+        const combos = 1 << dims.length;
+        for (let mask = 0; mask < combos; mask++) {
+            let weight = 1, idx = 0;
+            for (let d = 0; d < dims.length; d++) {
+                const hi = (mask >> d) & 1;
+                weight *= hi ? brackets[d].t : (1 - brackets[d].t);
+                idx += (hi ? brackets[d].i1 : brackets[d].i0) * strides[d];
+            }
+            if (weight !== 0) acc += vals[idx] * weight;
+        }
+        return acc;
+    }
+
+    function fuelMachForCi(model, ci) {
+        const base = (model.performance && model.performance.cruiseMach) || 0.78;
+        const mmo = (model.performance && model.performance.mmo) || 0.89;
+        const c = Math.max(0, Math.min(100, isFinite(ci) ? ci : 30));
+        const rows = FUEL_CI_MACH_TABLE;
+        let tableMach = rows[rows.length - 1][1];
+        for (let i = 1; i < rows.length; i++) {
+            if (c <= rows[i][0]) {
+                const c0 = rows[i - 1][0], c1 = rows[i][0], m0 = rows[i - 1][1], m1 = rows[i][1];
+                tableMach = m0 + (m1 - m0) * (c - c0) / (c1 - c0);
+                break;
+            }
+        }
+        return Math.max(0.4, Math.min(mmo, base * (tableMach / 0.78)));
+    }
+
+    // Cruise altitude auto calculation: weight-limited and short-stage distance curves
+    function fuelOptimalFl(model, avgWeightKg, distNm) {
+        const interp = (rows, x) => {
+            if (x <= rows[0][0]) return rows[0][1];
+            if (x >= rows[rows.length - 1][0]) return rows[rows.length - 1][1];
+            for (let i = 1; i < rows.length; i++) {
+                if (x <= rows[i][0]) {
+                    const x0 = rows[i - 1][0], x1 = rows[i][0], y0 = rows[i - 1][1], y1 = rows[i][1];
+                    return y0 + (y1 - y0) * (x - x0) / (x1 - x0);
+                }
+            }
+            return rows[rows.length - 1][1];
+        };
+        const weightTable = [[45, 390], [50, 385], [55, 380], [60, 370], [65, 360], [70, 345], [76, 325]];
+        const distanceTable = [[100, 230], [200, 300], [300, 320], [400, 335], [500, 348], [700, 362], [1000, 378], [1500, 390]];
+        const flW = interp(weightTable, avgWeightKg / 1000);
+        const flD = interp(distanceTable, Math.max(100, distNm));
+        let fl = Math.round(Math.min(flW, flD) / 10) * 10;
+        const tableFl = (model.cruiseTable && model.cruiseTable.fl) || [200, 390];
+        const minFl = tableFl[0], maxFl = tableFl[tableFl.length - 1];
+        return Math.max(minFl, Math.min(maxFl, fl));
+    }
+
+    // Climb/descent segment estimate (distances, times with 1.2 correction, and aerox table fuel)
+    function fuelProfileSegment(model, cruiseFt, massKg, isaDevC, climb) {
+        const k = model.kinematics || {};
+        const table = climb ? model.climbTable : model.descentTable;
+        const factor = climb ? FUEL_CLIMB_TIME_FACTOR : FUEL_DESCENT_TIME_FACTOR;
+        const cruiseFl = cruiseFt / 100;
+        let timeMinRaw = 0, distNm = 0, fuelKg = 0;
+        let flA = climb ? 0 : cruiseFl;
+        const step = 10;
+        if (climb) {
+            while (flA < cruiseFl) {
+                const flB = Math.min(cruiseFl, flA + step);
+                const midFl = (flA + flB) / 2;
+                const midAltFt = midFl * 100;
+                let speedTas, vsFpm;
+                if (midFl < 50) {
+                    speedTas = fuelIsaTasKt(k.climb_to_fl50_ias, midAltFt);
+                    vsFpm = k.climb_to_fl50_vs;
+                } else if (midFl < 150) {
+                    speedTas = fuelIsaTasKt(k.climb_to_fl150_ias, midAltFt);
+                    vsFpm = k.climb_to_fl150_vs;
+                } else if (midFl < 240) {
+                    speedTas = fuelIsaTasKt(k.climb_to_fl240_ias, midAltFt);
+                    vsFpm = k.climb_to_fl240_vs;
+                } else {
+                    speedTas = fuelTasForMach(k.mach_climb_mach, midAltFt, isaDevC);
+                    vsFpm = k.mach_climb_vs;
+                }
+                const dAlt = (flB - flA) * 100;
+                const dtMin = dAlt / vsFpm;
+                const flow = fuelTableInterp(table, { fl: midFl, massKg: massKg, isaDevC: isaDevC });
+                distNm += speedTas * dtMin / 60;
+                timeMinRaw += dtMin;
+                fuelKg += flow * (dtMin / 60);
+                flA = flB;
+            }
+        } else {
+            while (flA > 0) {
+                const flB = Math.max(0, flA - step);
+                const midFl = (flA + flB) / 2;
+                const midAltFt = midFl * 100;
+                let speedTas, rodFpm;
+                if (midFl > 240) {
+                    speedTas = fuelTasForMach(k.descent_to_fl240_mach, midAltFt, isaDevC);
+                    rodFpm = k.descent_to_fl240_vs;
+                } else if (midFl > 100) {
+                    speedTas = fuelIsaTasKt(k.descent_to_fl100_ias, midAltFt);
+                    rodFpm = k.descent_to_fl100_vs;
+                } else {
+                    speedTas = fuelIsaTasKt(k.approach_ias, midAltFt);
+                    rodFpm = k.approach_vs;
+                }
+                const dAlt = (flA - flB) * 100;
+                const dtMin = dAlt / rodFpm;
+                const flow = fuelTableInterp(table, { fl: midFl, massKg: massKg, isaDevC: isaDevC });
+                distNm += speedTas * dtMin / 60;
+                timeMinRaw += dtMin;
+                fuelKg += flow * (dtMin / 60);
+                flA = flB;
+            }
+        }
+        return { timeMin: timeMinRaw * factor, distNm: distNm, fuelKg: fuelKg * factor };
+    }
+
+    function computeFuelPlan(opts) {
+        const model = opts.model;
+        if (!model) return null;
+        const massInfo = model.mass || {};
+        const payload = Math.max(0, opts.pax || 0) * FUEL_PAX_WEIGHT_KG + Math.max(0, opts.cargoKg || 0);
+        const zfw = (massInfo.oew || 0) + payload;
+        const taxiMin = Math.max(0, opts.taxiMin || 0);
+        const apuMin = Math.max(0, opts.apuMin || 0);
+        const idleKgH = (model.fuelModelParams && model.fuelModelParams.idleFuelFlowTotalKgPerHour) || 0;
+        const taxiIdleFuel = idleKgH * taxiMin / 60;
+        const apuFuel = FUEL_APU_KG_PER_HOUR * apuMin / 60;
+        const taxiFuel = taxiIdleFuel + apuFuel;
+        const extraFuel = Math.max(0, opts.extraKg || 0);
+        const altnMin = Math.max(0, isFinite(opts.altnMin) ? opts.altnMin : 30);
+        const elevFt = isFinite(opts.airportElevFt) ? opts.airportElevFt : 0;
+        const holdingAltFt = elevFt + FUEL_HOLDING_AGL_FT;
+        const isaDevC = opts.isaDevC || 0;
+        const windKt = opts.windKt || 0;
+        const mach = fuelMachForCi(model, opts.ci);
+
+        const computeForFl = (fl) => {
+            const cruiseFt = fl * 100;
+            const tasKt = fuelTasForMach(mach, cruiseFt, isaDevC);
+            const gsKt = Math.max(100, tasKt + windKt);
+            let tripFuel = 2500;
+            let contingencyFuel = tripFuel * FUEL_CONTINGENCY_PCT;
+            let alternateFuel = FUEL_GO_AROUND_KG;
+            let holdingFuel = 0;
+            let climb = fuelProfileSegment(model, cruiseFt, zfw, isaDevC, true);
+            let descent = fuelProfileSegment(model, cruiseFt, zfw, isaDevC, false);
+            let cruiseTimeH = 0, cruiseFlowKgH = 0, avgWeight = zfw;
+            for (let it = 0; it < 12; it++) {
+                const reserveNow = contingencyFuel + alternateFuel + holdingFuel + extraFuel;
+                const landingW = zfw + reserveNow;
+                const altnFlow = fuelTableInterp(model.alternateTable, { massKg: landingW, isaDevC: isaDevC });
+                const newAltn = FUEL_GO_AROUND_KG + altnFlow * altnMin / 60;
+                const holdFlow = fuelTableInterp(model.holdingTable, { altFt: holdingAltFt, massKg: landingW, isaDevC: isaDevC });
+                const newHold = holdFlow * FUEL_HOLDING_MIN / 60;
+                const landingW2 = zfw + contingencyFuel + newAltn + newHold + extraFuel;
+                const takeoffW = zfw + tripFuel + contingencyFuel + newAltn + newHold + extraFuel;
+                avgWeight = (takeoffW + landingW2) / 2;
+                climb = fuelProfileSegment(model, cruiseFt, avgWeight, isaDevC, true);
+                descent = fuelProfileSegment(model, cruiseFt, avgWeight, isaDevC, false);
+                const cruiseDist = Math.max(0, opts.distanceNm - climb.distNm - descent.distNm);
+                cruiseTimeH = cruiseDist / gsKt;
+                cruiseFlowKgH = fuelTableInterp(model.cruiseTable, { fl: fl, mach: mach, massKg: avgWeight, isaDevC: isaDevC });
+                const newTrip = climb.fuelKg + descent.fuelKg + cruiseFlowKgH * cruiseTimeH;
+                const newCont = newTrip * FUEL_CONTINGENCY_PCT;
+                const converged = Math.abs(newTrip - tripFuel) < 1 &&
+                    Math.abs(newAltn - alternateFuel) < 1 &&
+                    Math.abs(newHold - holdingFuel) < 1;
+                tripFuel = newTrip;
+                contingencyFuel = newCont;
+                alternateFuel = newAltn;
+                holdingFuel = newHold;
+                if (converged) break;
+            }
+            climb = fuelProfileSegment(model, cruiseFt, avgWeight, isaDevC, true);
+            descent = fuelProfileSegment(model, cruiseFt, avgWeight, isaDevC, false);
+            const cruiseDist = Math.max(0, opts.distanceNm - climb.distNm - descent.distNm);
+            cruiseTimeH = cruiseDist / gsKt;
+            cruiseFlowKgH = fuelTableInterp(model.cruiseTable, { fl: fl, mach: mach, massKg: avgWeight, isaDevC: isaDevC });
+            tripFuel = climb.fuelKg + descent.fuelKg + cruiseFlowKgH * cruiseTimeH;
+            contingencyFuel = tripFuel * FUEL_CONTINGENCY_PCT;
+            const airTimeMin = climb.timeMin + cruiseTimeH * 60 + descent.timeMin;
+            const blockTimeMin = airTimeMin + taxiMin;
+            const blockFuel = tripFuel + taxiFuel + contingencyFuel + alternateFuel + holdingFuel + extraFuel;
+            const brakeReleaseFuel = blockFuel - taxiFuel;
+            const tow = zfw + brakeReleaseFuel;
+            const lw = zfw + contingencyFuel + alternateFuel + holdingFuel + extraFuel;
+            const mzfw = massInfo.mzfw || massInfo.mtow;
+            const maxZfwByWeight = Math.min(mzfw, massInfo.mtow - brakeReleaseFuel,
+                massInfo.mlw - (contingencyFuel + alternateFuel + holdingFuel + extraFuel));
+            const maxPayload = Math.max(0, maxZfwByWeight - (massInfo.oew || 0));
+            return {
+                fl: fl, mach: mach, tasKt: tasKt, cruiseGsKt: gsKt,
+                climbTimeMin: climb.timeMin, cruiseTimeMin: cruiseTimeH * 60, descentTimeMin: descent.timeMin,
+                airTimeMin: airTimeMin, blockTimeMin: blockTimeMin,
+                cruiseFlowKgH: cruiseFlowKgH, avgWeight: avgWeight,
+                tripFuel: tripFuel, taxiFuel: taxiFuel, taxiIdleFuel: taxiIdleFuel, apuFuel: apuFuel,
+                contingencyFuel: contingencyFuel, alternateFuel: alternateFuel, holdingFuel: holdingFuel,
+                extraFuel: extraFuel, blockFuel: blockFuel,
+                payload: payload, zfw: zfw, tow: tow, lw: lw, maxPayload: maxPayload,
+                holdingAltFt: holdingAltFt, altnMin: altnMin, windKt: windKt, isaDevC: isaDevC
+            };
+        };
+
+        let fl = 350;
+        const tableFl = (model.cruiseTable && model.cruiseTable.fl) || [200, 390];
+        fl = Math.max(tableFl[0], Math.min(tableFl[tableFl.length - 1], fl));
+        let plan = computeForFl(fl);
+        for (let k = 0; k < 4; k++) {
+            const nextFl = fuelOptimalFl(model, plan.avgWeight, opts.distanceNm);
+            if (nextFl === fl) break;
+            fl = nextFl;
+            plan = computeForFl(fl);
+        }
+        return plan;
+    }
+
+    async function loadFuelIndex() {
+        if (_fuelIndex) return _fuelIndex;
+        if (!_fuelIndexPromise) {
+            _fuelIndexPromise = fetch('assets/fuel/index.json')
+                .then(r => r.ok ? r.json() : null)
+                .catch(() => null)
+                .then(d => { _fuelIndex = d; return d; });
+        }
+        return _fuelIndexPromise;
+    }
+
+    async function loadFuelModel(code) {
+        code = String(code || '').toUpperCase();
+        if (!code) return null;
+        if (_fuelModelCache.has(code)) {
+            _fuelModel = _fuelModelCache.get(code);
+            _fuelModelIcao = code;
+            return _fuelModel;
+        }
+        try {
+            const resp = await fetch('assets/fuel/' + code + '.json');
+            if (!resp.ok) return null;
+            const doc = await resp.json();
+            _fuelModelCache.set(code, doc);
+            _fuelModel = doc;
+            _fuelModelIcao = code;
+            return doc;
+        } catch (e) {
+            return null;
+        }
+    }
+
+    async function loadAirportElevations() {
+        if (_airportElevations) return _airportElevations;
+        if (!_airportElevationsPromise) {
+            _airportElevationsPromise = fetch('assets/geojson/airport_elevation.json')
+                .then(r => r.ok ? r.json() : {})
+                .catch(() => ({}))
+                .then(m => { _airportElevations = m || {}; return _airportElevations; });
+        }
+        return _airportElevationsPromise;
+    }
+
+    async function initFuelAircraftSelect() {
+        const idx = await loadFuelIndex();
+        const sel = document.getElementById('fuelAircraftSelect');
+        if (sel) {
+            const codes = idx && idx.aircraft ? Object.keys(idx.aircraft) : ['A20N'];
+            sel.innerHTML = codes.map(c => {
+                const nm = idx && idx.aircraft && idx.aircraft[c] && idx.aircraft[c].name ? (' · ' + idx.aircraft[c].name) : '';
+                return '<option value="' + escapeHtml(c) + '">' + escapeHtml(c + nm) + '</option>';
+            }).join('');
+            const want = (_fuelModelIcao && codes.includes(_fuelModelIcao)) ? _fuelModelIcao : (codes.includes('A20N') ? 'A20N' : codes[0]);
+            if (want) sel.value = want;
+            await loadFuelModel(want);
+        }
+        updateFuelPlan();
+    }
+
+    function onFuelAircraftChange() {
+        const sel = document.getElementById('fuelAircraftSelect');
+        const code = sel ? sel.value : '';
+        if (!code) return;
+        loadFuelModel(code).then(() => updateFuelPlan());
+    }
+
+    function getAltnMinutes() {
+        let v = 30;
+        try {
+            const s = localStorage.getItem('flightmap_altn_min');
+            if (s !== null) {
+                const n = parseFloat(s);
+                if (isFinite(n)) v = n;
+            }
+        } catch (e) {}
+        const el = document.getElementById('fuelAltnInput');
+        if (el && el.value !== '') {
+            const n = parseFloat(el.value);
+            if (isFinite(n)) v = n;
+        }
+        return Math.max(0, Math.min(180, v));
+    }
+
+    function onAltnTimeChange() {
+        const el = document.getElementById('fuelAltnInput');
+        const n = el ? parseFloat(el.value) : NaN;
+        if (!isFinite(n)) return;
+        const v = Math.max(0, Math.min(180, n));
+        if (el) el.value = String(v);
+        try { localStorage.setItem('flightmap_altn_min', String(v)); } catch (e) {}
+        updateFuelPlan();
+    }
+
+    function fuelBearingDeg(lat1, lon1, lat2, lon2) {
+        const p1 = lat1 * Math.PI / 180, p2 = lat2 * Math.PI / 180;
+        const dl = (lon2 - lon1) * Math.PI / 180;
+        const y = Math.sin(dl) * Math.cos(p2);
+        const x = Math.cos(p1) * Math.sin(p2) - Math.sin(p1) * Math.cos(p2) * Math.cos(dl);
+        return (Math.atan2(y, x) * 180 / Math.PI + 360) % 360;
+    }
+
+    async function fetchWaypointWeather(lat, lon, altFt) {
+        const key = lat.toFixed(3) + ',' + lon.toFixed(3) + ',' + Math.round(altFt / 100);
+        if (_wxPointCache.has(key)) return _wxPointCache.get(key);
+        try {
+            const resp = await fetch(`${API_BASE}/weather?lat=${lat.toFixed(5)}&lon=${lon.toFixed(5)}&alt=${Math.round(altFt)}`);
+            if (!resp.ok) { _wxPointCache.set(key, null); return null; }
+            const d = await resp.json();
+            if (!d || !d.valid) { _wxPointCache.set(key, null); return null; }
+            _wxPointCache.set(key, d);
+            return d;
+        } catch (e) {
+            _wxPointCache.set(key, null);
+            return null;
+        }
+    }
+
+    function fuelRouteWxSignature(fl) {
+        const wps = currentWaypoints || [];
+        return fl + '|' + wps.map(w => (isValidCoord(w.lat, w.lon) ? (w.lat.toFixed(2) + ',' + w.lon.toFixed(2)) : '')).join(';');
+    }
+
+    async function sampleRouteWeather(fl) {
+        const sig = fuelRouteWxSignature(fl);
+        if (_routeWxCache.has(sig)) return _routeWxCache.get(sig);
+        const wps = currentWaypoints || [];
+        const altFt = fl * 100;
+        let sumU = 0, sumV = 0, sumComp = 0, sumDist = 0;
+        let sumTemp = 0, tempDist = 0, okCount = 0;
+        for (let i = 0; i < wps.length - 1; i++) {
+            const a = wps[i], b = wps[i + 1];
+            if (!isValidCoord(a.lat, a.lon) || !isValidCoord(b.lat, b.lon)) continue;
+            const dist = calcDistance(a.lat, a.lon, b.lat, b.lon);
+            if (!(dist > 0)) continue;
+            const w = await fetchWaypointWeather(a.lat, a.lon, altFt);
+            if (!w) continue;
+            const spd = Number(w.wind_speed_kt) || 0;
+            const dir = Number(w.wind_dir) || 0;
+            const phi = dir * Math.PI / 180;
+            const theta = fuelBearingDeg(a.lat, a.lon, b.lat, b.lon) * Math.PI / 180;
+            const comp = -spd * Math.cos(phi - theta);
+            const u = -spd * Math.sin(phi), v = -spd * Math.cos(phi);
+            sumComp += comp * dist;
+            sumU += u * dist;
+            sumV += v * dist;
+            sumDist += dist;
+            okCount++;
+            const temp = Number(w.temp_c);
+            if (isFinite(temp) && w.temp_c !== undefined) {
+                sumTemp += temp * dist;
+                tempDist += dist;
+            }
+        }
+        const available = okCount > 0 && sumDist > 0;
+        let avgDir = 0, avgSpeedKt = 0, componentKt = 0, isaDevC = 0;
+        if (available) {
+            const uAvg = sumU / sumDist, vAvg = sumV / sumDist;
+            avgSpeedKt = Math.hypot(uAvg, vAvg);
+            avgDir = ((Math.atan2(-uAvg, -vAvg) * 180 / Math.PI) % 360 + 360) % 360;
+            componentKt = sumComp / sumDist;
+            if (tempDist > 0) isaDevC = sumTemp / tempDist - fuelIsaTempC(altFt);
+        }
+        const result = {
+            available: available, avgDir: avgDir, avgSpeedKt: avgSpeedKt,
+            componentKt: componentKt, isaDevC: isaDevC
+        };
+        _routeWxCache.set(sig, result);
+        return result;
+    }
+
+    function fuelPnCode(v, digits) {
+        const n = Math.round(v);
+        return (n >= 0 ? 'P' : 'N') + String(Math.abs(n)).padStart(digits, '0');
+    }
+
+    function fuelWindDirSpeedStr(dir, spd) {
+        const d = ((Math.round(dir) % 360) + 360) % 360;
+        return String(d).padStart(3, '0') + '/' + String(Math.round(spd)).padStart(3, '0');
+    }
+
+    function fuelOatStr(v) {
+        const n = Math.round(v);
+        return (n >= 0 ? '+' : '-') + String(Math.abs(n)).padStart(2, '0');
+    }
+
+    function fuelInterpAltByDist(points, dist) {
+        if (!points || !points.length) return 0;
+        if (dist <= points[0].distNm) return points[0].altFt;
+        if (dist >= points[points.length - 1].distNm) return points[points.length - 1].altFt;
+        for (let i = 1; i < points.length; i++) {
+            if (dist <= points[i].distNm) {
+                const a = points[i - 1], b = points[i];
+                const span = b.distNm - a.distNm;
+                const t = span > 0 ? (dist - a.distNm) / span : 0;
+                return a.altFt + (b.altFt - a.altFt) * t;
+            }
+        }
+        return points[points.length - 1].altFt;
+    }
+
+    function fuelBuildVerticalProfile(model, cruiseFt, isaDevC) {
+        const k = model.kinematics || {};
+        const cruiseFl = cruiseFt / 100;
+        const climbPoints = [{ altFt: 0, distNm: 0 }];
+        let dist = 0, flA = 0;
+        while (flA < cruiseFl) {
+            const flB = Math.min(cruiseFl, flA + 10);
+            const midFl = (flA + flB) / 2;
+            const midAlt = midFl * 100;
+            let speedTas, vsFpm;
+            if (midFl < 50) {
+                speedTas = fuelIsaTasKt(k.climb_to_fl50_ias, midAlt);
+                vsFpm = k.climb_to_fl50_vs;
+            } else if (midFl < 150) {
+                speedTas = fuelIsaTasKt(k.climb_to_fl150_ias, midAlt);
+                vsFpm = k.climb_to_fl150_vs;
+            } else if (midFl < 240) {
+                speedTas = fuelIsaTasKt(k.climb_to_fl240_ias, midAlt);
+                vsFpm = k.climb_to_fl240_vs;
+            } else {
+                speedTas = fuelTasForMach(k.mach_climb_mach, midAlt, isaDevC);
+                vsFpm = k.mach_climb_vs;
+            }
+            const dtMin = ((flB - flA) * 100) / vsFpm;
+            dist += speedTas * dtMin / 60;
+            climbPoints.push({ altFt: flB * 100, distNm: dist });
+            flA = flB;
+        }
+        const descentPoints = [{ altFt: cruiseFt, distNm: 0 }];
+        let dDist = 0;
+        flA = cruiseFl;
+        while (flA > 0) {
+            const flB = Math.max(0, flA - 10);
+            const midFl = (flA + flB) / 2;
+            const midAlt = midFl * 100;
+            let speedTas, rodFpm;
+            if (midFl > 240) {
+                speedTas = fuelTasForMach(k.descent_to_fl240_mach, midAlt, isaDevC);
+                rodFpm = k.descent_to_fl240_vs;
+            } else if (midFl > 100) {
+                speedTas = fuelIsaTasKt(k.descent_to_fl100_ias, midAlt);
+                rodFpm = k.descent_to_fl100_vs;
+            } else {
+                speedTas = fuelIsaTasKt(k.approach_ias, midAlt);
+                rodFpm = k.approach_vs;
+            }
+            const dtMin = ((flA - flB) * 100) / rodFpm;
+            dDist += speedTas * dtMin / 60;
+            descentPoints.push({ altFt: flB * 100, distNm: dDist });
+            flA = flB;
+        }
+        return { climbPoints: climbPoints, descentPoints: descentPoints, climbDistNm: dist, descentDistNm: dDist };
+    }
+
+    function fuelBuildNavPositions(model, plan, isaDevC) {
+        const cruiseFt = plan.fl * 100;
+        const totalDist = computeRouteDistanceNm();
+        const wps = (currentWaypoints || []).filter(w => isValidCoord(w.lat, w.lon));
+        if (wps.length < 2 || totalDist <= 0) return null;
+        const profile = fuelBuildVerticalProfile(model, cruiseFt, isaDevC);
+        let climbDist = Math.min(profile.climbDistNm, totalDist);
+        let descentDist = Math.min(profile.descentDistNm, Math.max(0, totalDist - climbDist));
+        if (climbDist + descentDist > totalDist && totalDist > 0) {
+            const scaleD = totalDist / (climbDist + descentDist);
+            climbDist *= scaleD;
+            descentDist *= scaleD;
+        }
+        const tocCum = climbDist;
+        const todCum = Math.max(tocCum, totalDist - descentDist);
+        const positions = [];
+        const first = wps[0];
+        positions.push({ name: first.name || '', airway: '', section: first.section || '', lat: first.lat, lon: first.lon, cumNm: 0, type: 'wp' });
+        let cum = 0;
+        let tocInserted = false, todInserted = false;
+        for (let i = 1; i < wps.length; i++) {
+            const a = wps[i - 1], b = wps[i];
+            const seg = calcDistance(a.lat, a.lon, b.lat, b.lon);
+            const nextCum = cum + seg;
+            const tryInsert = (targetCum, kind, label) => {
+                if (kind === 'toc' && tocInserted) return;
+                if (kind === 'tod' && todInserted) return;
+                if (targetCum > cum + 0.01 && targetCum <= nextCum + 0.01 && seg > 0) {
+                    const f = Math.max(0, Math.min(1, (targetCum - cum) / seg));
+                    positions.push({
+                        name: label, airway: '',
+                        lat: a.lat + (b.lat - a.lat) * f,
+                        lon: a.lon + (b.lon - a.lon) * f,
+                        cumNm: targetCum, type: kind
+                    });
+                    if (kind === 'toc') tocInserted = true; else todInserted = true;
+                }
+            };
+            tryInsert(tocCum, 'toc', 'T O C');
+            tryInsert(todCum, 'tod', 'T O D');
+            cum = nextCum;
+            positions.push({ name: b.name || '', airway: (b.airway || '').trim(), section: b.section || '', lat: b.lat, lon: b.lon, cumNm: cum, type: 'wp' });
+        }
+        const climbScale = profile.climbDistNm > 0 ? climbDist / profile.climbDistNm : 1;
+        const descScale = profile.descentDistNm > 0 ? descentDist / profile.descentDistNm : 1;
+        const descStartCum = totalDist - descentDist;
+        for (const pos of positions) {
+            if (pos.type === 'toc' || pos.type === 'tod') {
+                pos.altFt = cruiseFt;
+            } else if (pos.cumNm <= climbDist) {
+                pos.altFt = fuelInterpAltByDist(profile.climbPoints, climbScale > 0 ? pos.cumNm / climbScale : 0);
+            } else if (descentDist > 0 && pos.cumNm >= descStartCum) {
+                const dInDesc = (pos.cumNm - descStartCum) / descScale;
+                pos.altFt = fuelInterpAltByDist(profile.descentPoints, dInDesc);
+            } else {
+                pos.altFt = cruiseFt;
+            }
+            pos.altFt = Math.max(0, pos.altFt);
+        }
+        return { positions: positions, totalDist: totalDist, climbDist: climbDist, descentDist: descentDist, profile: profile, cruiseFt: cruiseFt };
+    }
+
+    function toggleNavlogBlock(wrapId, expanded) {
+        const el = document.getElementById(wrapId);
+        if (!el) return;
+        el.style.display = expanded ? '' : 'none';
+    }
+
+    async function updateNavlogTables(plan, wx, model, seq) {
+        const section = document.getElementById('navlogSection');
+        const navWrap = document.getElementById('navlogTableWrap');
+        const windWrap = document.getElementById('windInfoWrap');
+        if (!section || !navWrap || !windWrap) return;
+        if (!plan || !model || !(currentWaypoints && currentWaypoints.length >= 2)) {
+            section.style.display = 'none';
+            return;
+        }
+        section.style.display = 'block';
+        navWrap.innerHTML = '<div class="navlog-loading">' + escapeHtml(t('navlogLoading')) + '</div>';
+        windWrap.innerHTML = '<div class="navlog-loading">' + escapeHtml(t('navlogLoading')) + '</div>';
+        const isaDevC = plan.isaDevC || 0;
+        const nav = fuelBuildNavPositions(model, plan, isaDevC);
+        if (!nav || !nav.positions.length) {
+            navWrap.innerHTML = '';
+            windWrap.innerHTML = '';
+            return;
+        }
+        const positions = nav.positions;
+        const wxRows = [];
+        for (let i = 0; i < positions.length; i++) {
+            const w = await fetchWaypointWeather(positions[i].lat, positions[i].lon, positions[i].altFt);
+            if (seq !== _navlogSeq) return;
+            wxRows.push(w);
+        }
+        const totalDist = nav.totalDist;
+        const climbDist = nav.climbDist, descentDist = nav.descentDist;
+        const todCum = totalDist - descentDist;
+        const takeoffFuel = plan.blockFuel - plan.taxiFuel;
+        const rawBurns = [0];
+        let rawSum = 0;
+        let mass = plan.tow || plan.zfw;
+        for (let i = 1; i < positions.length; i++) {
+            const a = positions[i - 1], b = positions[i];
+            const legDist = Math.max(0, b.cumNm - a.cumNm);
+            if (legDist <= 0) { rawBurns.push(0); continue; }
+            const midAltFt = (a.altFt + b.altFt) / 2;
+            const midFl = midAltFt / 100;
+            const k = model.kinematics || {};
+            let flowKgH, tasKt;
+            if (b.cumNm <= climbDist + 0.1) {
+                if (midFl < 50) tasKt = fuelIsaTasKt(k.climb_to_fl50_ias, midAltFt);
+                else if (midFl < 150) tasKt = fuelIsaTasKt(k.climb_to_fl150_ias, midAltFt);
+                else if (midFl < 240) tasKt = fuelIsaTasKt(k.climb_to_fl240_ias, midAltFt);
+                else tasKt = fuelTasForMach(k.mach_climb_mach, midAltFt, isaDevC);
+                flowKgH = fuelTableInterp(model.climbTable, { fl: midFl, massKg: mass, isaDevC: isaDevC });
+            } else if (a.cumNm >= todCum - 0.1) {
+                if (midFl > 240) tasKt = fuelTasForMach(k.descent_to_fl240_mach, midAltFt, isaDevC);
+                else if (midFl > 100) tasKt = fuelIsaTasKt(k.descent_to_fl100_ias, midAltFt);
+                else tasKt = fuelIsaTasKt(k.approach_ias, midAltFt);
+                flowKgH = fuelTableInterp(model.descentTable, { fl: midFl, massKg: mass, isaDevC: isaDevC });
+            } else {
+                flowKgH = fuelTableInterp(model.cruiseTable, { fl: midFl, massKg: mass, mach: plan.mach, isaDevC: isaDevC });
+                tasKt = fuelTasForMach(plan.mach, midAltFt, isaDevC);
+            }
+            const hdg = fuelBearingDeg(a.lat, a.lon, b.lat, b.lon) * Math.PI / 180;
+            let compKt = 0;
+            const wB = wxRows[i];
+            if (wB && wB.wind_speed_kt !== undefined) {
+                const phi = (Number(wB.wind_dir) || 0) * Math.PI / 180;
+                compKt = -Number(wB.wind_speed_kt) * Math.cos(phi - hdg);
+            }
+            const gs = Math.max(100, tasKt + compKt);
+            const burn = flowKgH * (legDist / gs);
+            rawBurns.push(burn);
+            rawSum += burn;
+            mass = Math.max((model.mass && model.mass.oew) || 10000, mass - burn);
+        }
+        const scale = rawSum > 0 ? plan.tripFuel / rawSum : 0;
+        const navRows = [];
+        let cumulative = 0;
+        let lastShownAirway = null;
+        for (let i = 0; i < positions.length; i++) {
+            const pos = positions[i];
+            if (i > 0) cumulative += rawBurns[i] * scale;
+            const w = wxRows[i];
+            const wSpd = w && w.wind_speed_kt !== undefined ? Number(w.wind_speed_kt) : null;
+            const wDir = w ? Number(w.wind_dir) : null;
+            const windStr = (wSpd !== null && isFinite(wSpd) && isFinite(wDir))
+                ? fuelWindDirSpeedStr(wDir, wSpd) : '–';
+            let compStr = '–';
+            if (i > 0 && wSpd !== null && isFinite(wSpd)) {
+                const theta = fuelBearingDeg(positions[i - 1].lat, positions[i - 1].lon, pos.lat, pos.lon) * Math.PI / 180;
+                const phi = (wDir || 0) * Math.PI / 180;
+                compStr = fuelPnCode(-wSpd * Math.cos(phi - theta), 3);
+            }
+            let tdvStr = '–';
+            if (w) {
+                let dev = (w.isa_dev_c !== undefined && w.isa_dev_c !== null && isFinite(Number(w.isa_dev_c)))
+                    ? Number(w.isa_dev_c) : null;
+                if (dev === null && w.temp_c !== undefined && w.temp_c !== null && isFinite(Number(w.temp_c))) {
+                    dev = Number(w.temp_c) - fuelIsaTempC(pos.altFt);
+                }
+                if (dev !== null) tdvStr = fuelPnCode(dev, 2);
+            }
+            let awy = '';
+            if (pos.type === 'wp' && pos.airway) {
+                if (pos.airway !== lastShownAirway) {
+                    awy = pos.airway;
+                    lastShownAirway = pos.airway;
+                }
+            }
+            const flInt = Math.max(0, Math.round(pos.altFt / 100));
+            const cls = pos.type === 'toc' ? 'row-toc' : (pos.type === 'tod' ? 'row-tod' : '');
+            navRows.push('<tr class="' + cls + '">' +
+                '<td class="left">' + escapeHtml(awy) + '</td>' +
+                '<td class="left">' + escapeHtml(pos.name) + '</td>' +
+                '<td>' + flInt + '</td>' +
+                '<td>' + escapeHtml(windStr) + '</td>' +
+                '<td>' + escapeHtml(compStr) + '</td>' +
+                '<td>' + escapeHtml(tdvStr) + '</td>' +
+                '<td>' + (cumulative / 1000).toFixed(1) + '</td>' +
+                '<td>' + ((takeoffFuel - cumulative) / 1000).toFixed(1) + '</td>' +
+                '</tr>');
+        }
+        navWrap.innerHTML = '<table class="navlog-table"><thead><tr>' +
+            '<th class="left">' + escapeHtml(t('thAwy')) + '</th>' +
+            '<th class="left">' + escapeHtml(t('thFix')) + '</th>' +
+            '<th>' + escapeHtml(t('thFl')) + '</th>' +
+            '<th>' + escapeHtml(t('thWind')) + '</th>' +
+            '<th>' + escapeHtml(t('thComp')) + '</th>' +
+            '<th>' + escapeHtml(t('thTdv')) + '</th>' +
+            '<th>' + escapeHtml(t('thPbrn')) + '</th>' +
+            '<th>' + escapeHtml(t('thEfob')) + '</th>' +
+            '</tr></thead><tbody>' + navRows.join('') + '</tbody></table>';
+
+        // WIND INFORMATION table
+        const depPos = positions[0];
+        const arrPos = positions[positions.length - 1];
+        const cruiseFl = plan.fl;
+        const cruiseLevels = [cruiseFl + 40, cruiseFl + 20, cruiseFl, cruiseFl - 20, cruiseFl - 40].map(v => Math.max(0, v));
+        const cdLevels = [350, 310, 200, 150, 100];
+        const windPositions = [{ name: 'CLIMB', lat: depPos.lat, lon: depPos.lon, levels: cdLevels }];
+        for (const pos of positions) {
+            if (pos === depPos || pos === arrPos) continue;
+            if (pos.type === 'wp') {
+                const sec = String(pos.section || '').toUpperCase();
+                if (sec === 'SID' || sec === 'STAR' || sec === 'APP') continue;
+            }
+            if (/^(RW|DE)/i.test(String(pos.name || '').trim())) continue;
+            windPositions.push({ name: pos.name, lat: pos.lat, lon: pos.lon, levels: cruiseLevels });
+        }
+        windPositions.push({ name: 'DESCENT', lat: arrPos.lat, lon: arrPos.lon, levels: cdLevels });
+        const windData = [];
+        for (const wp of windPositions) {
+            const cells = [];
+            for (const fl of wp.levels) {
+                const w = await fetchWaypointWeather(wp.lat, wp.lon, fl * 100);
+                if (seq !== _navlogSeq) return;
+                if (w && w.wind_speed_kt !== undefined) {
+                    const dir = Math.round(Number(w.wind_dir) || 0);
+                    const spd = Math.round(Number(w.wind_speed_kt) || 0);
+                    const temp = Number(w.temp_c);
+                    cells.push(fl + ' ' + fuelWindDirSpeedStr(dir, spd) + ' ' + (isFinite(temp) ? fuelOatStr(temp) : '----'));
+                } else {
+                    cells.push(fl + ' ---- ----');
+                }
+            }
+            windData.push({ name: wp.name, cells: cells });
+        }
+        let windHtml = '<div class="windinfo-title">WIND INFORMATION</div>';
+        const groupSize = 4;
+        for (let start = 0; start < windData.length; start += groupSize) {
+            const chunk = windData.slice(start, start + groupSize);
+            windHtml += '<table class="navlog-table windinfo-table"><thead><tr>' +
+                chunk.map(function(c) { return '<th>' + escapeHtml(c.name) + '</th>'; }).join('') +
+                '</tr></thead><tbody>';
+            for (let r = 0; r < 5; r++) {
+                windHtml += '<tr>' + chunk.map(function(c) { return '<td>' + escapeHtml(c.cells[r] || '') + '</td>'; }).join('') + '</tr>';
+            }
+            windHtml += '</tbody></table>';
+        }
+        windWrap.innerHTML = windHtml;
+    }
+
+    async function updateFuelPlan() {
+        const box = document.getElementById('fuelPlanSummary');
+        if (!box) return;
+        const seq = ++_fuelWeatherSeq;
+        if (!_fuelModel) {
+            const sel = document.getElementById('fuelAircraftSelect');
+            await loadFuelModel((sel && sel.value) || 'A20N');
+            if (!_fuelModel) {
+                box.innerHTML = '<div class="tip" style="margin-top:10px;">' + escapeHtml(t('fuelNeedRoute')) + '</div>';
+                return;
+            }
+        }
+        const model = _fuelModel;
+        const titleEl = document.getElementById('fuelCardTitle');
+        if (titleEl) titleEl.textContent = t('fuelSection') + ' · ' + (model.icao || _fuelModelIcao);
+        const distNm = (currentWaypoints && currentWaypoints.length >= 2) ? computeRouteDistanceNm() : 0;
+        if (!(distNm > 1)) {
+            _lastFuelPlan = null;
+            box.innerHTML = '<div class="tip" style="margin-top:10px;">' + escapeHtml(t('fuelNeedRoute')) + '</div>';
+            const navSec = document.getElementById('navlogSection');
+            if (navSec) navSec.style.display = 'none';
+            updateTimeInfo();
+            return;
+        }
+        const num = (id, dflt) => {
+            const el = document.getElementById(id);
+            const v = el ? parseFloat(el.value) : NaN;
+            return isFinite(v) ? v : dflt;
+        };
+        const elevMap = await loadAirportElevations();
+        if (seq !== _fuelWeatherSeq) return;
+        const destIcao = (currentArr || ((document.getElementById('arrAirport') || {}).value || '')).trim().toUpperCase();
+        const airportElevFt = (destIcao && elevMap[destIcao] !== undefined && isFinite(Number(elevMap[destIcao])))
+            ? Number(elevMap[destIcao]) : 0;
+        const opts = {
+            model: model,
+            distanceNm: distNm,
+            pax: Math.max(0, num('fuelPaxInput', 150)),
+            cargoKg: Math.max(0, num('fuelCargoInput', 0)),
+            ci: Math.max(0, Math.min(100, num('fuelCiInput', 30))),
+            windKt: 0,
+            isaDevC: 0,
+            taxiMin: Math.max(0, num('fuelTaxiInput', 15)),
+            apuMin: Math.max(0, num('fuelApuInput', 5)),
+            extraKg: Math.max(0, num('fuelExtraInput', 0)),
+            airportElevFt: airportElevFt,
+            altnMin: getAltnMinutes()
+        };
+
+        let p = computeFuelPlan(opts);
+        if (!p) {
+            box.innerHTML = '<div class="tip" style="margin-top:10px;">' + escapeHtml(t('fuelNeedRoute')) + '</div>';
+            return;
+        }
+        _lastFuelPlan = p;
+        const probeSig = fuelRouteWxSignature(p.fl);
+        if (!_routeWxCache.has(probeSig)) {
+            box.innerHTML = '<div class="tip" style="margin-top:10px;">' + escapeHtml(t('fuelWxLoading')) + '</div>';
+        }
+        let wx = { available: false, avgDir: 0, avgSpeedKt: 0, componentKt: 0, isaDevC: 0 };
+        let sampledFl = p.fl;
+        for (let attempt = 0; attempt < 2; attempt++) {
+            wx = await sampleRouteWeather(sampledFl);
+            if (seq !== _fuelWeatherSeq) return;
+            const nextOpts = Object.assign({}, opts, {
+                windKt: wx.available ? wx.componentKt : 0,
+                isaDevC: wx.available ? wx.isaDevC : 0
+            });
+            p = computeFuelPlan(nextOpts) || p;
+            if (p.fl === sampledFl || attempt === 1) break;
+            sampledFl = p.fl;
+        }
+        if (seq !== _fuelWeatherSeq) return;
+        _lastFuelPlan = p;
+
+        const massInfo = model.mass || {};
+        const kg = v => String(Math.round(v));
+        const row = (label, value, cls) => '<div class="fuel-row' + (cls ? ' ' + cls : '') + '"><span>' +
+            escapeHtml(label) + '</span><b>' + escapeHtml(value) + '</b></div>';
+        const title = s => '<div class="fuel-col-title">' + escapeHtml(s) + '</div>';
+        const wxWind = wx.available ? Math.round(wx.avgDir) + '° / ' + Math.round(wx.avgSpeedKt) + ' kt' : '–';
+        const pnCode = (v, digits) => {
+            const n = Math.round(v);
+            return (n >= 0 ? 'P' : 'N') + String(Math.abs(n)).padStart(digits, '0');
+        };
+        const wxComp = wx.available ? pnCode(wx.componentKt, 3) + 'kt' : '–';
+        const wxIsa = wx.available ? pnCode(wx.isaDevC, 2) : '–';
+        const timeStats = '<div class="time-stats" style="margin-top:12px;">' +
+            '<span>' + escapeHtml(t('fuelRouteDist')) + ' <b>' + distNm.toFixed(1) + ' NM</b></span>' +
+            '<span>' + escapeHtml(t('fuelCruiseAlt')) + ' <b>FL' + p.fl + '</b></span>' +
+            '<span>' + escapeHtml(t('fuelMachTas')) + ' <b>M' + p.mach.toFixed(3) + ' / ' + Math.round(p.tasKt) + ' kt</b></span>' +
+            '<span>' + escapeHtml(t('fuelAvgWind')) + ' <b>' + wxWind + '</b></span>' +
+            '<span>' + escapeHtml(t('fuelWindComp')) + ' <b>' + wxComp + '</b></span>' +
+            '<span>' + escapeHtml(t('fuelIsaDev')) + ' <b>' + wxIsa + '</b></span>' +
+            '<span>' + escapeHtml(t('fuelCruiseGs')) + ' <b>' + Math.round(p.cruiseGsKt) + ' kt</b></span>' +
+            '<span>' + escapeHtml(t('fuelAirTime')) + ' <b>' + formatHoursMinutes(p.airTimeMin) + '</b></span>' +
+            '<span>' + escapeHtml(t('fuelBlockTime')) + ' <b>' + formatHoursMinutes(p.blockTimeMin) + '</b></span>' +
+            '</div>';
+        const fuelRows = [
+            row(t('fuelTrip'), kg(p.tripFuel) + ' kg'),
+            row(t('fuelTaxiFuel'), kg(p.taxiFuel) + ' kg'),
+            row(t('fuelContingency'), kg(p.contingencyFuel) + ' kg'),
+            row(t('fuelAlternate'), kg(p.alternateFuel) + ' kg'),
+            row(t('fuelHolding'), kg(p.holdingFuel) + ' kg'),
+            row(t('fuelExtraFuel'), kg(p.extraFuel) + ' kg'),
+            row(t('fuelBlockFuel'), kg(p.blockFuel) + ' kg', 'total')
+        ].join('');
+        const loadRows = [
+            row(t('fuelDow'), kg(massInfo.oew) + ' kg'),
+            row(t('fuelPayload'), kg(p.payload) + ' kg'),
+            row(t('fuelZfw'), kg(p.zfw) + ' / ' + massInfo.mzfw + ' kg', p.zfw > massInfo.mzfw ? 'bad' : ''),
+            row(t('fuelTow'), kg(p.tow) + ' / ' + massInfo.mtow + ' kg', p.tow > massInfo.mtow ? 'bad' : ''),
+            row(t('fuelLw'), kg(p.lw) + ' / ' + massInfo.mlw + ' kg', p.lw > massInfo.mlw ? 'bad' : ''),
+            row(t('fuelBlockFuel'), kg(p.blockFuel) + ' / ' + massInfo.mfc + ' kg', p.blockFuel > massInfo.mfc ? 'bad' : ''),
+            row(t('fuelMaxPayload'), kg(p.maxPayload) + ' kg', 'total')
+        ].join('');
+        const warnings = [];
+        if (p.zfw > massInfo.mzfw) warnings.push(t('fuelWarnZfw'));
+        if (p.tow > massInfo.mtow) warnings.push(t('fuelWarnTow'));
+        if (p.lw > massInfo.mlw) warnings.push(t('fuelWarnLw'));
+        if (p.blockFuel > massInfo.mfc) warnings.push(t('fuelWarnCap'));
+        if (!wx.available) warnings.push(t('fuelWxUnavailable'));
+        const warnHtml = warnings.length
+            ? '<div class="fuel-warnings">' + warnings.map(w => '<span class="fuel-warning">⚠ ' + escapeHtml(w) + '</span>').join('') + '</div>'
+            : '';
+        box.innerHTML = timeStats +
+            '<div class="fuel-columns">' +
+                '<div>' + title(t('fuelFuelTitle')) + fuelRows + '</div>' +
+                '<div>' + title(t('fuelLoadTitle')) + loadRows + '</div>' +
+            '</div>' + warnHtml;
+        updateTimeInfo();
+        updateNavlogTables(p, wx, model, ++_navlogSeq);
+        renderAltitudeProfile();
+    }
+
     // ========== 离线矢量叠加层（按视窗分块加载，降低解析与渲染开销） ==========
     let _geoManifest = null;
     let _geoManifestPromise = null;
@@ -2462,6 +4400,36 @@
     let _geoEpoch = 0;
     let _geoUpdateTimer = null;
     let _geoTileMode = null;
+    // 已解析图块数据的内存缓存（LRU），避免来回缩放/平移重复 fetch + JSON.parse
+    const GEO_DATA_CACHE_MAX_ENTRIES = 64;
+    const GEO_DATA_CACHE_MAX_BYTES = 16 * 1024 * 1024;
+    const _geoDataCache = new Map();
+    let _geoDataCacheBytes = 0;
+
+    function getCachedGeoData(key) {
+        const entry = _geoDataCache.get(key);
+        if (!entry) return null;
+        _geoDataCache.delete(key);
+        _geoDataCache.set(key, entry);
+        return entry.data;
+    }
+
+    function setCachedGeoData(key, data, size) {
+        const prev = _geoDataCache.get(key);
+        if (prev) {
+            _geoDataCacheBytes -= prev.size;
+            _geoDataCache.delete(key);
+        }
+        if (size > GEO_DATA_CACHE_MAX_BYTES) return;
+        _geoDataCache.set(key, { data: data, size: size });
+        _geoDataCacheBytes += size;
+        while (_geoDataCache.size > GEO_DATA_CACHE_MAX_ENTRIES || _geoDataCacheBytes > GEO_DATA_CACHE_MAX_BYTES) {
+            const oldestKey = _geoDataCache.keys().next().value;
+            const oldest = _geoDataCache.get(oldestKey);
+            _geoDataCache.delete(oldestKey);
+            _geoDataCacheBytes -= oldest.size;
+        }
+    }
 
     const PLACE_LANG_BY_ISO = {
         CN: 'name_zh', TW: 'name_zh', HK: 'name_zh', MO: 'name_zh',
@@ -2552,8 +4520,17 @@
         {
             file: 'airport_taxiways.geojson', minZoom: 14,
             options: {
-                pane: 'geoPane', interactive: false,
-                style: { color: '#ffcf66', weight: 1.2, opacity: 0.9 }
+                pane: 'geoPane',
+                style: { color: '#ffcf66', weight: 1.2, opacity: 0.9 },
+                onEachFeature: (f, layer) => {
+                    const p = f.properties || {};
+                    if (p.icao && p.name) {
+                        layer.on('click', function (ev) {
+                            if (ev && ev.originalEvent) L.DomEvent.stopPropagation(ev.originalEvent);
+                            onTaxiwayMapClick(p.icao, p.name);
+                        });
+                    }
+                }
             }
         },
         {
@@ -2665,46 +4642,64 @@
             options: {
                 pane: 'geoPane',
                 pointToLayer: (f, ll) => L.circleMarker(ll, {
-                    pane: 'geoPane', radius: 0.5, opacity: 0, fillOpacity: 0, interactive: false
+                    pane: 'geoPane', radius: 7, opacity: 0, fillOpacity: 0
                 }),
                 onEachFeature: (f, layer) => {
                     const p = f.properties || {};
-                    if (p.name) layer.bindTooltip(escapeHtml(p.name), {
-                        permanent: true, direction: 'center',
-                        className: 'xp-tooltip xp-label-rwy', offset: [0, 0]
-                    });
+                    if (p.name) {
+                        layer.bindTooltip(escapeHtml(p.name), {
+                            permanent: true, direction: 'center',
+                            className: 'xp-tooltip xp-label-rwy', offset: [0, 0]
+                        });
+                        layer.on('click', function (ev) {
+                            if (ev && ev.originalEvent) L.DomEvent.stopPropagation(ev.originalEvent);
+                            onRunwayMapClick(p.icao, p.name);
+                        });
+                    }
                 }
             }
         },
         {
-            file: 'taxiway_labels.geojson', minZoom: 14,
+            file: 'taxiway_labels.geojson', minZoom: 15, viewportFilter: true,
             options: {
                 pane: 'geoPane',
                 pointToLayer: (f, ll) => L.circleMarker(ll, {
-                    pane: 'geoPane', radius: 0.5, opacity: 0, fillOpacity: 0, interactive: false
+                    pane: 'geoPane', radius: 9, opacity: 0, fillOpacity: 0
                 }),
                 onEachFeature: (f, layer) => {
                     const p = f.properties || {};
-                    if (p.name) layer.bindTooltip(escapeHtml(p.name), {
-                        permanent: true, direction: 'center',
-                        className: 'xp-tooltip xp-label-taxi', offset: [0, 0]
-                    });
+                    if (p.name) {
+                        layer.bindTooltip(escapeHtml(p.name), {
+                            permanent: true, direction: 'center',
+                            className: 'xp-tooltip xp-label-taxi', offset: [0, 0]
+                        });
+                        layer.on('click', function (ev) {
+                            if (ev && ev.originalEvent) L.DomEvent.stopPropagation(ev.originalEvent);
+                            onTaxiwayMapClick(p.icao, p.name);
+                        });
+                    }
                 }
             }
         },
         {
-            file: 'gate_labels.geojson', minZoom: 15,
+            file: 'gate_labels.geojson', minZoom: 15, viewportFilter: true,
             options: {
                 pane: 'geoPane',
                 pointToLayer: (f, ll) => L.circleMarker(ll, {
-                    pane: 'geoPane', radius: 0.5, opacity: 0, fillOpacity: 0, interactive: false
+                    pane: 'geoPane', radius: 9, opacity: 0, fillOpacity: 0
                 }),
                 onEachFeature: (f, layer) => {
                     const p = f.properties || {};
-                    if (p.name) layer.bindTooltip(escapeHtml(p.name), {
-                        permanent: true, direction: 'center',
-                        className: 'xp-tooltip xp-label-gate', offset: [0, 0]
-                    });
+                    if (p.name) {
+                        layer.bindTooltip(escapeHtml(p.name), {
+                            permanent: true, direction: 'center',
+                            className: 'xp-tooltip xp-label-gate', offset: [0, 0]
+                        });
+                        layer.on('click', function (ev) {
+                            if (ev && ev.originalEvent) L.DomEvent.stopPropagation(ev.originalEvent);
+                            onGateMapClick(p.icao, p.name);
+                        });
+                    }
                 }
             }
         },
@@ -2800,18 +4795,83 @@
         return keys;
     }
 
+    function getPaddedViewBounds(map, padRatio) {
+        const b = map.getBounds();
+        const padLat = Math.max(0, (b.getNorth() - b.getSouth()) * padRatio);
+        const padLon = Math.max(0, (b.getEast() - b.getWest()) * padRatio);
+        return L.latLngBounds(
+            [b.getSouth() - padLat, b.getWest() - padLon],
+            [b.getNorth() + padLat, b.getEast() + padLon]);
+    }
+
+    function geometryInBounds(geom, b) {
+        if (!geom || !geom.coordinates) return false;
+        const west = b.getWest(), east = b.getEast(), south = b.getSouth(), north = b.getNorth();
+        const inB = c => c[0] >= west && c[0] <= east && c[1] >= south && c[1] <= north;
+        switch (geom.type) {
+            case 'Point': return inB(geom.coordinates);
+            case 'MultiPoint':
+            case 'LineString': return geom.coordinates.some(inB);
+            case 'MultiLineString':
+            case 'Polygon': return geom.coordinates.some(ring => ring.some(inB));
+            case 'MultiPolygon': return geom.coordinates.some(poly => poly.some(ring => ring.some(inB)));
+            default: return true;
+        }
+    }
+
+    function filterFeaturesToBounds(features, bounds) {
+        const out = [];
+        for (let i = 0; i < features.length; i++) {
+            if (geometryInBounds(features[i].geometry, bounds)) out.push(features[i]);
+        }
+        return out;
+    }
+
+    function buildGeoTileLayer(spec, features) {
+        return L.geoJSON({ type: 'FeatureCollection', features: features }, spec.options);
+    }
+
+    function addGeoTileLayer(spec, cell, key, map, data) {
+        if (_geoCellLayers.has(key)) return;
+        let features = data.features;
+        let filterBounds = null;
+        // 视口过滤：z15 时视口通常只覆盖一两个机场，只构建视口附近的标签
+        if (spec.viewportFilter) {
+            filterBounds = getPaddedViewBounds(map, 0.25);
+            features = filterFeaturesToBounds(features, filterBounds);
+        }
+        const layer = buildGeoTileLayer(spec, features).addTo(map);
+        _geoCellLayers.set(key, {
+            layer: layer, cell: cell, spec: spec, data: data, filterBounds: filterBounds
+        });
+    }
+
+    function refreshFilteredCellLayer(rec, map, viewBounds) {
+        if (map.hasLayer(rec.layer)) map.removeLayer(rec.layer);
+        const features = filterFeaturesToBounds(rec.data.features, viewBounds);
+        rec.layer = buildGeoTileLayer(rec.spec, features).addTo(map);
+        rec.filterBounds = viewBounds;
+    }
+
     function loadGeoTile(spec, cell, key, map, epoch, tileDir) {
+        const cacheKey = tileDir + '|' + spec.file + '|' + cell;
+        const cachedData = getCachedGeoData(cacheKey);
+        if (cachedData) {
+            addGeoTileLayer(spec, cell, key, map, cachedData);
+            return;
+        }
         _geoPending.add(key);
         const layerName = spec.file.replace(/\.geojson$/, '');
         const url = 'assets/geojson/' + tileDir + '/' + layerName + '/' + cell + '.json';
-        fetch(url).then(r => r.ok ? r.json() : null).then(data => {
+        fetch(url).then(r => r.ok ? r.text() : null).then(text => {
             if (epoch !== _geoEpoch || _map !== map) return;
             _geoPending.delete(key);
+            if (!text) return;
+            let data = null;
+            try { data = JSON.parse(text); } catch (e) { return; }
             if (!data || !data.features || !data.features.length) return;
-            if (!_geoCellLayers.has(key)) {
-                const layer = L.geoJSON(data, spec.options).addTo(map);
-                _geoCellLayers.set(key, { layer: layer, cell: cell, spec: spec });
-            }
+            setCachedGeoData(cacheKey, data, text.length);
+            addGeoTileLayer(spec, cell, key, map, data);
         }).catch(() => { _geoPending.delete(key); });
     }
 
@@ -2832,6 +4892,7 @@
         const cellSize = useCoarse ? (_geoManifest.coarseCellSize || 20) : (_geoManifest.cellSize || 5);
         const layerCellSource = useCoarse ? _geoManifest.coarseLayers : _geoManifest.layers;
         const visible = geoVisibleCellKeys(map, cellSize);
+        const viewBounds = getPaddedViewBounds(map, 0.25);
         _geoCellLayers.forEach((rec, key) => {
             if (!visible.has(rec.cell) || zoom < rec.spec.minZoom) {
                 if (map.hasLayer(rec.layer)) map.removeLayer(rec.layer);
@@ -2847,7 +4908,15 @@
             for (const cell of visible) {
                 if (!spec._cellSets[mode].has(cell)) continue;
                 const key = mode + '|' + spec.file + '|' + cell;
-                if (_geoCellLayers.has(key) || _geoPending.has(key)) continue;
+                const existing = _geoCellLayers.get(key);
+                if (existing) {
+                    // 视口移出已构建范围时才重建过滤后的标签层
+                    if (spec.viewportFilter && (!existing.filterBounds || !existing.filterBounds.contains(viewBounds))) {
+                        refreshFilteredCellLayer(existing, map, viewBounds);
+                    }
+                    continue;
+                }
+                if (_geoPending.has(key)) continue;
                 loadGeoTile(spec, cell, key, map, epoch, tileDir);
             }
         }
@@ -2877,6 +4946,166 @@
     // ========== 飞行历史轨迹 ==========
     let _historyLayer = null;
     let _historyFetching = false;
+    let _cachedHistoryPoints = [];
+
+    let _altResizeTimer = null;
+    function toggleAltChart(enabled) {
+        const body = document.getElementById('altChartBody');
+        if (body) body.style.display = enabled ? 'block' : 'none';
+        if (_map) setTimeout(function() { _map.invalidateSize(); renderAltitudeProfile(); }, 30);
+        else renderAltitudeProfile();
+    }
+
+    function chartRetainedEnrouteNames() {
+        const keep = new Set();
+        const enr = (currentWaypoints || []).filter(w => w.section === 'ENR');
+        if (!enr.length) return keep;
+        keep.add(enr[0].name);
+        let curAirway = null, lastFix = null;
+        const flush = () => {
+            if (lastFix) keep.add(lastFix);
+            lastFix = null;
+            curAirway = null;
+        };
+        for (let i = 1; i < enr.length; i++) {
+            const aw = enr[i].airway || 'DRCT';
+            if (curAirway === null) { curAirway = aw; lastFix = enr[i].name; }
+            else if (aw === curAirway) { lastFix = enr[i].name; }
+            else { flush(); curAirway = aw; lastFix = enr[i].name; }
+        }
+        flush();
+        return keep;
+    }
+
+    function renderAltitudeProfile() {
+        const canvas = document.getElementById('altProfileCanvas');
+        if (!canvas) return;
+        const body = document.getElementById('altChartBody');
+        if (!body || body.style.display === 'none') return;
+        const cssW = canvas.clientWidth, cssH = canvas.clientHeight;
+        if (!cssW || !cssH) return;
+        const dpr = window.devicePixelRatio || 1;
+        if (canvas.width !== Math.round(cssW * dpr) || canvas.height !== Math.round(cssH * dpr)) {
+            canvas.width = Math.round(cssW * dpr);
+            canvas.height = Math.round(cssH * dpr);
+        }
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return;
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        ctx.clearRect(0, 0, cssW, cssH);
+        const light = document.body.classList.contains('light-theme');
+        const colGrid = light ? 'rgba(0,60,100,0.16)' : 'rgba(255,255,255,0.10)';
+        const colText = light ? '#4d6072' : '#9fb3c8';
+        const colPlanned = '#00d4ff';
+        const colHistory = '#ff9f43';
+        const plan = _lastFuelPlan;
+        const model = _fuelModel;
+        const nav = (plan && model) ? fuelBuildNavPositions(model, plan, plan.isaDevC || 0) : null;
+        if (!nav || !nav.positions.length) {
+            ctx.fillStyle = colText;
+            ctx.font = '12px sans-serif';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(t('fuelNeedRoute'), cssW / 2, cssH / 2);
+            return;
+        }
+        const planned = [];
+        const cruiseFt = plan.fl * 100;
+        const prof = nav.profile;
+        if (prof) {
+            const climbScale = prof.climbDistNm > 0 ? nav.climbDist / prof.climbDistNm : 0;
+            for (const pt of prof.climbPoints) planned.push([pt.distNm * climbScale, pt.altFt]);
+            const todCum = nav.totalDist - nav.descentDist;
+            if (todCum > nav.climbDist) planned.push([todCum, cruiseFt]);
+            const descScale = prof.descentDistNm > 0 ? nav.descentDist / prof.descentDistNm : 0;
+            for (const pt of prof.descentPoints) planned.push([todCum + pt.distNm * descScale, pt.altFt]);
+        }
+        const hist = [];
+        let prevLat = null, prevLon = null, cumDist = 0;
+        for (const p of _cachedHistoryPoints || []) {
+            if (!Array.isArray(p) || p.length < 3) continue;
+            const lat = Number(p[0]), lon = Number(p[1]), altM = Number(p[2]);
+            if (!isValidCoord(lat, lon) || !isFinite(altM)) continue;
+            if (prevLat !== null) cumDist += calcDistance(prevLat, prevLon, lat, lon);
+            prevLat = lat;
+            prevLon = lon;
+            hist.push([cumDist, Math.max(0, altM * 3.28084)]);
+        }
+        let xMax = nav.totalDist;
+        if (hist.length) xMax = Math.max(xMax, hist[hist.length - 1][0]);
+        let yMax = cruiseFt;
+        for (const p of planned) if (p[1] > yMax) yMax = p[1];
+        for (const p of hist) if (p[1] > yMax) yMax = p[1];
+        xMax = Math.max(10, xMax * 1.03);
+        yMax = Math.max(5000, Math.ceil((yMax + 500) / 5000) * 5000);
+        const padL = 54, padR = 14, padT = 22, padB = 12;
+        const pw = cssW - padL - padR, ph = cssH - padT - padB;
+        if (pw <= 10 || ph <= 10) return;
+        const X = d => padL + (d / xMax) * pw;
+        const Y = a => padT + ph - (a / yMax) * ph;
+        ctx.lineWidth = 1;
+        ctx.font = '10px sans-serif';
+        ctx.fillStyle = colText;
+        ctx.strokeStyle = colGrid;
+        for (let a = 0; a <= yMax + 0.1; a += 5000) {
+            const y = Y(a);
+            ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(padL + pw, y); ctx.stroke();
+            ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
+            ctx.fillText('FL' + Math.round(a / 100), padL - 4, y);
+        }
+        ctx.textAlign = 'right'; ctx.textBaseline = 'top';
+        ctx.fillStyle = colPlanned;
+        ctx.fillText('● ' + t('altPlanned'), cssW - 72, 4);
+        ctx.fillStyle = colHistory;
+        ctx.fillText('● ' + t('altHistory'), cssW - 4, 4);
+        if (planned.length > 1) {
+            ctx.strokeStyle = colPlanned;
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            planned.forEach(function(p, i) {
+                const x = X(p[0]), y = Y(p[1]);
+                if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+            });
+            ctx.stroke();
+        }
+        ctx.font = '9px sans-serif';
+        const retainEnr = chartRetainedEnrouteNames();
+        for (let i = 0; i < nav.positions.length; i++) {
+            const p = nav.positions[i];
+            if (!isFinite(p.cumNm) || !isFinite(p.altFt)) continue;
+            if (/^(RW|DE)/i.test(String(p.name || '').trim())) continue;
+            const x = X(p.cumNm), y = Y(p.altFt);
+            ctx.fillStyle = colPlanned;
+            ctx.beginPath(); ctx.arc(x, y, 2.4, 0, Math.PI * 2); ctx.fill();
+            const nm = String(p.name || '');
+            if (!nm) continue;
+            let showLabel = true;
+            if (p.type === 'wp') {
+                const sec = String(p.section || '').toUpperCase();
+                if (sec === 'ENR') showLabel = retainEnr.has(p.name);
+                else if (sec === 'SID' || sec === 'STAR' || sec === 'APP') showLabel = true;
+            }
+            if (!showLabel) continue;
+            const above = (i % 2 === 0) || p.type === 'toc' || p.type === 'tod';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = above ? 'bottom' : 'top';
+            const ly = above ? y - 4 : y + 4;
+            ctx.fillStyle = light ? 'rgba(255,255,255,0.85)' : 'rgba(10,16,22,0.8)';
+            ctx.fillText(nm, x + 0.5, ly + 0.5);
+            ctx.fillStyle = colPlanned;
+            ctx.fillText(nm, x, ly);
+        }
+        if (hist.length > 1) {
+            ctx.strokeStyle = colHistory;
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            hist.forEach(function(p, i) {
+                const x = X(p[0]), y = Y(p[1]);
+                if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+            });
+            ctx.stroke();
+        }
+    }
 
     function updateFlightHistoryLayer() {
         if (!_map || _historyFetching) return;
@@ -2886,7 +5115,12 @@
             .then(r => r.ok ? r.json() : null)
             .then(data => {
                 if (_map !== map) return;
-                if (!data || !data.success || !Array.isArray(data.points) || data.points.length < 2) return;
+                _cachedHistoryPoints = (data && data.success && Array.isArray(data.points)) ? data.points : [];
+                if (!data || !data.success || !Array.isArray(data.points) || data.points.length < 2) {
+                    if (_historyLayer && map.hasLayer(_historyLayer)) map.removeLayer(_historyLayer);
+                    _historyLayer = null;
+                    return;
+                }
                 const pts = [];
                 let lastLat = null, lastLon = null;
                 for (const p of data.points) {
@@ -2899,7 +5133,11 @@
                     lastLat = lat;
                     lastLon = lon;
                 }
-                if (pts.length < 2) return;
+                if (pts.length < 2) {
+                    if (_historyLayer && map.hasLayer(_historyLayer)) map.removeLayer(_historyLayer);
+                    _historyLayer = null;
+                    return;
+                }
                 if (_historyLayer && map.hasLayer(_historyLayer)) {
                     _historyLayer.setLatLngs(pts);
                 } else {
@@ -2914,7 +5152,7 @@
                 }
             })
             .catch(() => {})
-            .finally(() => { _historyFetching = false; });
+            .finally(() => { _historyFetching = false; renderAltitudeProfile(); });
     }
 
     // ========== 地图渲染 ==========
@@ -2950,10 +5188,15 @@
         // 矢量叠加层放在底层，航线/航点放在上层，避免被机场道面/道路覆盖
         _map.createPane('geoPane');
         _map.getPane('geoPane').style.zIndex = 350;
+        _map.createPane('taxiPane');
+        _map.getPane('taxiPane').style.zIndex = 360;
         _map.createPane('routePane');
         _map.getPane('routePane').style.zIndex = 450;
         _map.createPane('historyPane');
         _map.getPane('historyPane').style.zIndex = 430;
+        // geoPane 所有图层共用一个带点击容差的 canvas 渲染器（滑行道线较细，便于点击）
+        _map._paneRenderers = _map._paneRenderers || {};
+        _map._paneRenderers.geoPane = L.canvas({ pane: 'geoPane', tolerance: 8 });
 
         var transparentPng = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAAXNSR0IArs4c6QAAAARnQU1BAACxjwv8YQUAAAAJcEhZcwAADsMAAA7DAcdvqGQAAAANSURBVBhXY2BgYGAAAAAFAAGKM+MAAAAAAElFTkSuQmCC';
 
@@ -2996,6 +5239,8 @@
         }, 50);
 
         addOverlayLayers(_map);
+        _taxiHighlightGroup = L.layerGroup().addTo(_map);
+        renderTaxiHighlight();
         updateFlightHistoryLayer();
         // 低缩放级别隐藏矢量城市/机场常驻标注，放大后显示
         var updateGeoLabelZoom = function () {
@@ -3112,6 +5357,7 @@
             fetch(window._fmApiBase + '/aircraft')
                 .then(function(r) { return r.json(); })
                 .then(function(pos) {
+                    if (typeof pos.flight_time === 'number' && isFinite(pos.flight_time)) _acFlightTimeSec = pos.flight_time;
                     if (Math.abs(pos.lat) > 0.001 && Math.abs(pos.lon) > 0.001) {
                         updateAircraftPosition(pos.lat, pos.lon, pos.heading, pos.speed, pos.altitude);
                         updateTimeInfo();
@@ -3126,7 +5372,6 @@
         renderTable();
         document.getElementById('flightPlanCard').style.display = 'none';
         document.getElementById('legCard').style.display = 'none';
-        document.getElementById('mapCard').style.display = 'block';
         renderMap();
         showToast(t('routeCleared'), '');
     }
@@ -3136,6 +5381,145 @@
     }
 
     // ========== 初始化 ==========
+    // ========== 跨设备共享参数（保存在插件端 web_settings.json） ==========
+    const SHARED_FIELD_IDS = [
+        'depAirport', 'arrAirport', 'depTimeInput',
+        'fuelPaxInput', 'fuelCargoInput', 'fuelCiInput', 'fuelTaxiInput',
+        'fuelApuInput', 'fuelExtraInput', 'fuelAltnInput'
+    ];
+    let _sharedSettingsJson = '';
+    let _sharedSaveTimer = null;
+    let _applyingSharedSettings = false;
+
+    function collectSharedSettings() {
+        const s = { theme: currentTheme, language: currentLang };
+        for (const id of SHARED_FIELD_IDS) {
+            const el = document.getElementById(id);
+            if (el) s[id] = el.value;
+        }
+        const acSel = document.getElementById('fuelAircraftSelect');
+        if (acSel && acSel.value) s.fuelAircraft = acSel.value;
+        return s;
+    }
+
+    function applySharedSettings(s) {
+        if (!s || typeof s !== 'object') return;
+        _applyingSharedSettings = true;
+        try {
+            if (s.theme === 'light' || s.theme === 'dark') {
+                currentTheme = s.theme;
+                try { localStorage.setItem('flightmap_theme', currentTheme); } catch (e) {}
+                applyTheme();
+            }
+            if (s.language === 'zh' || s.language === 'en') {
+                currentLang = s.language;
+                try { localStorage.setItem('flightmap_lang', currentLang); } catch (e) {}
+                applyLanguage();
+            }
+            for (const id of SHARED_FIELD_IDS) {
+                if (s[id] === undefined) continue;
+                const el = document.getElementById(id);
+                if (el) el.value = s[id];
+            }
+            window.addEventListener('resize', function() {
+            if (_altResizeTimer) clearTimeout(_altResizeTimer);
+            _altResizeTimer = setTimeout(function() { _altResizeTimer = null; renderAltitudeProfile(); }, 150);
+        });
+        const altnEl = document.getElementById('fuelAltnInput');
+            if (altnEl && altnEl.value !== '') {
+                try { localStorage.setItem('flightmap_altn_min', String(altnEl.value)); } catch (e) {}
+            }
+            if (s.fuelAircraft) {
+                const sel = document.getElementById('fuelAircraftSelect');
+                if (sel) {
+                    if (!Array.from(sel.options).some(o => o.value === s.fuelAircraft)) {
+                        const opt = document.createElement('option');
+                        opt.value = s.fuelAircraft;
+                        opt.textContent = s.fuelAircraft;
+                        sel.appendChild(opt);
+                    }
+                    sel.value = s.fuelAircraft;
+                    _fuelModelIcao = s.fuelAircraft;
+                }
+                loadFuelModel(s.fuelAircraft).then(function() { updateFuelPlan(); });
+            } else {
+                updateFuelPlan();
+            }
+            updateTimeInfo();
+        } finally {
+            setTimeout(function() { _applyingSharedSettings = false; }, 0);
+        }
+    }
+
+    async function fetchSharedSettings() {
+        try {
+            const resp = await fetch(apiBaseUrl() + '/settings', { cache: 'no-store' });
+            if (!resp.ok) return null;
+            const text = (await resp.text()).trim();
+            if (!text || text === '{}') return {};
+            if (text === _sharedSettingsJson) return null;
+            const obj = JSON.parse(text);
+            _sharedSettingsJson = text;
+            return obj;
+        } catch (e) {
+            return null;
+        }
+    }
+
+    function scheduleSaveSharedSettings() {
+        if (_applyingSharedSettings) return;
+        if (_sharedSaveTimer) clearTimeout(_sharedSaveTimer);
+        _sharedSaveTimer = setTimeout(function() {
+            _sharedSaveTimer = null;
+            const payload = JSON.stringify(collectSharedSettings());
+            _sharedSettingsJson = payload;
+            fetch(apiBaseUrl() + '/settings', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: payload
+            }).catch(function() {});
+        }, 500);
+    }
+
+    async function initSharedSettings() {
+        const remote = await fetchSharedSettings();
+        if (remote && Object.keys(remote).length > 0) {
+            applySharedSettings(remote);
+        } else if (remote && Object.keys(remote).length === 0) {
+            const local = collectSharedSettings();
+            fetch(apiBaseUrl() + '/settings', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(local)
+            }).catch(function() {});
+        }
+        setInterval(async function() {
+            if (document.hidden) return;
+            const ae = document.activeElement;
+            if (ae && (ae.tagName === 'INPUT' || ae.tagName === 'SELECT' || ae.tagName === 'TEXTAREA')) return;
+            const obj = await fetchSharedSettings();
+            if (obj && Object.keys(obj).length > 0) applySharedSettings(obj);
+        }, 10000);
+        window.addEventListener('focus', async function() {
+            const obj = await fetchSharedSettings();
+            if (obj && Object.keys(obj).length > 0) applySharedSettings(obj);
+        });
+        document.addEventListener('visibilitychange', async function() {
+            if (!document.hidden) {
+                const obj = await fetchSharedSettings();
+                if (obj && Object.keys(obj).length > 0) applySharedSettings(obj);
+            }
+        });
+        document.addEventListener('input', function(e) {
+            const id = e.target && e.target.id;
+            if (id && SHARED_FIELD_IDS.includes(id)) scheduleSaveSharedSettings();
+        });
+        document.addEventListener('change', function(e) {
+            const id = e.target && e.target.id;
+            if (id && (SHARED_FIELD_IDS.includes(id) || id === 'fuelAircraftSelect' || id === 'langSelect')) scheduleSaveSharedSettings();
+        });
+    }
+
     window.onload = function() {
         applyLanguage();
         applyTheme();
@@ -3167,26 +5551,40 @@
             }
         });
 
-        // 自动转大写
-        document.getElementById('depAirport').addEventListener('input', function() {
-            this.value = this.value.toUpperCase().slice(0,4);
+        // 自动转大写；输入时不转换，焦点离开输入框后才把 IATA 三字码转为 ICAO
+        loadIataIndex();
+        function airportCodeInputHandler() {
+            this.value = this.value.toUpperCase().slice(0, 4);
+            if (this.value.length === 4) schedulePrefetchAirportData();
+        }
+        document.getElementById('depAirport').addEventListener('input', airportCodeInputHandler);
+        document.getElementById('arrAirport').addEventListener('input', airportCodeInputHandler);
+        document.getElementById('depAirport').addEventListener('blur', function() {
+            resolveAirportCode('depAirport').then(function() { prefetchAirportData(); });
         });
-        document.getElementById('arrAirport').addEventListener('input', function() {
-            this.value = this.value.toUpperCase().slice(0,4);
+        document.getElementById('arrAirport').addEventListener('blur', function() {
+            resolveAirportCode('arrAirport').then(function() { prefetchAirportData(); });
         });
         document.getElementById('depAirport').addEventListener('keydown', e => { if(e.key==='Enter') queryRoute(); });
         document.getElementById('arrAirport').addEventListener('keydown', e => { if(e.key==='Enter') queryRoute(); });
         const depTimeEl = document.getElementById('depTimeInput');
         if (depTimeEl) depTimeEl.addEventListener('input', updateTimeInfo);
-        const spdEl = document.getElementById('cruiseSpeedInput');
-        if (spdEl) spdEl.addEventListener('input', updateTimeInfo);
-        updateTimeInfo();
+        const altnEl = document.getElementById('fuelAltnInput');
+        if (altnEl) {
+            try {
+                const savedAltn = localStorage.getItem('flightmap_altn_min');
+                if (savedAltn !== null && isFinite(parseFloat(savedAltn))) altnEl.value = String(parseFloat(savedAltn));
+            } catch (e) {}
+        }
+        initFuelAircraftSelect();
+        initSharedSettings();
 
         // Poll aircraft position from HTTP API every 2 seconds
         setInterval(function() {
             fetch(window._fmApiBase + '/aircraft')
                 .then(function(r) { return r.json(); })
                 .then(function(pos) {
+                    if (typeof pos.flight_time === 'number' && isFinite(pos.flight_time)) _acFlightTimeSec = pos.flight_time;
                     if (Math.abs(pos.lat) > 0.001 && Math.abs(pos.lon) > 0.001) {
                         updateAircraftPosition(pos.lat, pos.lon, pos.heading, pos.speed, pos.altitude);
                         updateTimeInfo();
@@ -3200,6 +5598,7 @@
     // ========== 飞机位置显示 ==========
     let _aircraftMarker = null;
     let _acPos = { lat: 0, lon: 0 };
+    let _acFlightTimeSec = 0;
 
     function _acIconHTML(heading) {
         return '<img src="css/plane.svg" style="transform:rotate(' + heading + 'deg);' +
@@ -3219,7 +5618,7 @@
                 _aircraftMarker.setLatLng([lat, lon]);
                 _aircraftMarker.setIcon(acIcon);
             } else {
-                _aircraftMarker = L.marker([lat, lon], { icon: acIcon, zIndexOffset: 1000 }).addTo(_map);
+                _aircraftMarker = L.marker([lat, lon], { icon: acIcon, zIndexOffset: 1000, interactive: false }).addTo(_map);
             }
         }
     }

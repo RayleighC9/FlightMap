@@ -246,7 +246,7 @@ docs/          界面截图
 
 第三方组件与数据：
 - **X-Plane SDK 4.4.0r2** — BSD 风格许可，版权归 Laminar Research / Sandy Barbour & Ben Supnik 所有
-- **NCEPLIBS-g2c** — `src/nav/grib2/` 中的 GRIB2 解码代码改写自 NOAA-EMC 的开源项目 [NCEPLIBS-g2c](https://github.com/NOAA-EMC/NCEPLIBS-g2c) 的 C 语言实现，采用 LGPL-3.0 许可（与 GPL-3.0 兼容），原始版权声明与许可全文见 `src/nav/grib2/LICENSE.md`
+- **NCEPLIBS-g2c** — `src/nav/grib2/` 中的 GRIB2 解码代码改写自 NOAA-EMC 的开源项目 [NCEPLIBS-g2c](https://github.com/NOAA-EMC/NCEPLIBS-g2c) 的 C 语言实现，采用 LGPL-3.0 许可，原始版权声明与许可全文见 `src/nav/grib2/LICENSE.md`
 - **Leaflet** / **Leaflet.VectorGrid** — BSD-2-Clause / ISC 许可
 - **Natural Earth** — 公有领域（Public Domain）
 - 离线瓦片来源为 ArcGIS World Dark Gray Base，归 Esri 及数据提供方所有，仅用于个人学习用途

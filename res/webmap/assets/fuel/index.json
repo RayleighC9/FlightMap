@@ -1,0 +1,145 @@
+{
+ "source": "aerox 0.11 (LGPL-3.0)",
+ "aircraft": {
+  "A19N": {
+   "name": "Airbus A319 Neo",
+   "engine": "LEAP-1A26",
+   "calibration": null,
+   "calibrationBorrowedFrom": "A20N/leap_1a",
+   "cruiseMach": 0.78,
+   "cruiseTasKt": 450,
+   "mtow": 75500,
+   "mlw": 63900,
+   "mzfw": 60300,
+   "oew": 42600,
+   "mfc": 29700
+  },
+  "A20N": {
+   "name": "Airbus A320 Neo",
+   "engine": "LEAP-1A26",
+   "calibration": "leap_1a",
+   "calibrationBorrowedFrom": null,
+   "cruiseMach": 0.78,
+   "cruiseTasKt": 450,
+   "mtow": 79000,
+   "mlw": 68400,
+   "mzfw": 64300,
+   "oew": 44300,
+   "mfc": 29700
+  },
+  "A21N": {
+   "name": "Airbus A321 Neo",
+   "engine": "PW1133G-JM",
+   "calibration": "pw1100g",
+   "calibrationBorrowedFrom": null,
+   "cruiseMach": 0.78,
+   "cruiseTasKt": 450,
+   "mtow": 97000,
+   "mlw": 79200,
+   "mzfw": 75600,
+   "oew": 50000,
+   "mfc": 33000
+  },
+  "A332": {
+   "name": "Airbus A330-200",
+   "engine": null,
+   "calibration": "mixed",
+   "calibrationBorrowedFrom": null,
+   "cruiseMach": 0.81,
+   "cruiseTasKt": 470,
+   "mtow": 242000,
+   "mlw": 182000,
+   "mzfw": 170000,
+   "oew": 120200,
+   "mfc": 139000
+  },
+  "A333": {
+   "name": "Airbus A330-300",
+   "engine": null,
+   "calibration": "mixed",
+   "calibrationBorrowedFrom": null,
+   "cruiseMach": 0.81,
+   "cruiseTasKt": 475,
+   "mtow": 242000,
+   "mlw": 187000,
+   "mzfw": 175000,
+   "oew": 122780,
+   "mfc": 139000
+  },
+  "A342": {
+   "name": "Airbus A340-200",
+   "engine": "CFM56-5C2",
+   "calibration": null,
+   "calibrationBorrowedFrom": "A333/mixed",
+   "cruiseMach": 0.82,
+   "cruiseTasKt": 490,
+   "mtow": 260000,
+   "mlw": 181000,
+   "mzfw": 169000,
+   "oew": 118000,
+   "mfc": 140640
+  },
+  "A343": {
+   "name": "Airbus A340-300",
+   "engine": "CFM56-5C4/P",
+   "calibration": null,
+   "calibrationBorrowedFrom": "A333/mixed",
+   "cruiseMach": 0.82,
+   "cruiseTasKt": 490,
+   "mtow": 276500,
+   "mlw": 192000,
+   "mzfw": 178000,
+   "oew": 130000,
+   "mfc": 148000
+  },
+  "B738": {
+   "name": "Boeing 737-800",
+   "engine": "CFM56-7B26",
+   "calibration": "cfm56_7b",
+   "calibrationBorrowedFrom": null,
+   "cruiseMach": 0.79,
+   "cruiseTasKt": 460,
+   "mtow": 79015,
+   "mlw": 66360,
+   "mzfw": 62731,
+   "oew": 41400,
+   "mfc": 26000
+  },
+  "B77W": {
+   "name": "Boeing 777-300ER",
+   "engine": "GE90-115B",
+   "calibration": "ge90_115b",
+   "calibrationBorrowedFrom": null,
+   "cruiseMach": 0.84,
+   "cruiseTasKt": 490,
+   "mtow": 351534,
+   "mlw": 251290,
+   "mzfw": 237682,
+   "oew": 167800,
+   "mfc": 181300
+  },
+  "B77L": {
+   "name": "Boeing 777-200LRF/LR",
+   "engine": "GE90-115B",
+   "calibration": null,
+   "calibrationBorrowedFrom": "B77W/ge90_115b",
+   "cruiseMach": 0.84,
+   "cruiseTasKt": 490,
+   "mtow": 347814,
+   "mlw": 223167,
+   "mzfw": 209106,
+   "oew": 155500,
+   "mfc": 159600
+  }
+ },
+ "families": {
+  "A330": [
+   "A332",
+   "A333"
+  ],
+  "A340": [
+   "A342",
+   "A343"
+  ]
+ }
+}

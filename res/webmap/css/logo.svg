@@ -1,0 +1,78 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 344 120" width="344" height="120" role="img" aria-label="FlightMap by Rayleigh">
+  <title>FlightMap by Rayleigh</title>
+  <defs>
+    <radialGradient id="rbg" cx="68%" cy="30%" r="78%">
+      <stop offset="0%"   stop-color="#2a8fc4"/>
+      <stop offset="38%"  stop-color="#16619a"/>
+      <stop offset="70%"  stop-color="#0d3356"/>
+      <stop offset="100%" stop-color="#081826"/>
+    </radialGradient>
+    <linearGradient id="rroute" x1="0" y1="1" x2="1" y2="0">
+      <stop offset="0%"   stop-color="#00b8e8"/>
+      <stop offset="55%"  stop-color="#38dcff"/>
+      <stop offset="100%" stop-color="#eafcff"/>
+    </linearGradient>
+    <linearGradient id="redge" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%"   stop-color="#8fe6ff" stop-opacity="0.85"/>
+      <stop offset="55%"  stop-color="#00d4ff" stop-opacity="0.28"/>
+      <stop offset="100%" stop-color="#00d4ff" stop-opacity="0.08"/>
+    </linearGradient>
+    <linearGradient id="rhorizon" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%"   stop-color="#ff8a3d" stop-opacity="0"/>
+      <stop offset="45%"  stop-color="#ffb347" stop-opacity="0.55"/>
+      <stop offset="100%" stop-color="#ff8a3d" stop-opacity="0"/>
+    </linearGradient>
+    <filter id="rglow" x="-70%" y="-70%" width="240%" height="240%">
+      <feGaussianBlur stdDeviation="2" result="b"/>
+      <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+  </defs>
+
+  <!-- ===== 图标徽章 ===== -->
+  <g>
+    <rect x="8" y="8" width="104" height="104" rx="26" fill="url(#rbg)"/>
+
+    <!-- 散射同心环（极淡彩蛋） -->
+    <g fill="none" stroke="#b8ecff" stroke-opacity="0.18">
+      <circle cx="60" cy="60" r="46" stroke-width="0.8"/>
+      <circle cx="60" cy="60" r="38" stroke-width="0.6"/>
+      <circle cx="60" cy="60" r="30" stroke-width="0.5"/>
+    </g>
+
+    <!-- 地平线暖光（极淡彩蛋） -->
+    <path d="M 18 92 Q 60 80 102 92" fill="none" stroke="url(#rhorizon)" stroke-width="1.6"/>
+
+    <!-- 航线 R：竖笔 + 碗 + 斜腿 -->
+    <g transform="translate(-3 0)">
+      <path d="M 40 86 L 40 34 C 40 34 80 36 80 52 C 80 68 58 70 58 68 L 88 86"
+            fill="none" stroke="url(#rroute)" stroke-width="11"
+            stroke-linecap="round" stroke-linejoin="round" filter="url(#rglow)"/>
+      <path d="M 40 86 L 40 34 C 40 34 80 36 80 52 C 80 68 58 70 58 68 L 88 86"
+            fill="none" stroke="#ffffff" stroke-width="2.2" stroke-opacity="0.35"
+            stroke-linecap="round" stroke-linejoin="round"/>
+
+      <!-- 航路点 -->
+      <circle cx="40" cy="86" r="3.4" fill="#00d4ff"/>
+      <circle cx="40" cy="86" r="1.4" fill="#ffffff"/>
+      <circle cx="80" cy="52" r="2.4" fill="#dff8ff"/>
+
+      <!-- 飞机：机头沿最后航迹方向 (30,18)，需 rotate(121) -->
+      <g transform="translate(89 87) rotate(121)" filter="url(#rglow)">
+        <path d="M 0 -6.5 L 1 -2 L 5.2 -0.6 L 5.2 0.7 L 1 0.7 L 0.7 3 L 2 4.2 L 2 5 L 0 4.4 L -2 5 L -2 4.2 L -0.7 3 L -1 0.7 L -5.2 0.7 L -5.2 -0.6 L -1 -2 Z"
+              fill="#ffffff"/>
+      </g>
+    </g>
+
+    <!-- 外框 -->
+    <rect x="8" y="8" width="104" height="104" rx="26" fill="none" stroke="url(#redge)" stroke-width="1.6"/>
+  </g>
+
+  <!-- ===== 字标 ===== -->
+  <text x="132" y="62"
+        font-family="'Segoe UI','PingFang SC','Microsoft YaHei',-apple-system,sans-serif"
+        font-size="35" font-weight="700" letter-spacing="0.5" fill="#e6f4ff">FlightMap</text>
+  <text x="133" y="86"
+        font-family="'Segoe UI','PingFang SC','Microsoft YaHei',-apple-system,sans-serif"
+        font-size="12.5" font-weight="600" letter-spacing="4" fill="#00d4ff">by RAYLEIGH</text>
+  <line x1="133" y1="94" x2="290" y2="94" stroke="#00d4ff" stroke-opacity="0.35" stroke-width="1"/>
+</svg>

@@ -68,14 +68,17 @@ public:
     double acLat_ = 0, acLon_ = 0, acHeading_ = 0;
     float acSpeed_ = 0, acAlt_ = 0;
     double simLocalTimeSec_ = 0;
+    double simFlightTimeSec_ = 0;   // sim/time/total_flight_time_sec
 
     // Wind at a location (waits for the main-thread flight loop to query X-Plane weather)
     struct WindInfo {
         double windDirDeg = 0.0;   // direction the wind comes from (true)
         double windSpeedKt = 0.0;
+        double tempC = 0.0;
+        double isaDevC = 0.0;
         bool valid = false;
     };
-    WindInfo getWeatherAt(double lat, double lon);
+    WindInfo getWeatherAt(double lat, double lon, const std::string& icao = "", double altitudeFt = 0.0);
 
     // Per-frame update
     void update();
@@ -126,10 +129,17 @@ private:
     std::string historyDir_;
     std::ofstream historyFile_;
     std::chrono::steady_clock::time_point lastHistoryWrite_{};
+    bool hasLastHistoryPoint_ = false;
+    double lastHistoryLat_ = 0.0;
+    double lastHistoryLon_ = 0.0;
+    int lastBeaconOn_ = -1; // -1 = uninitialized, 0 = off, 1 = on
     void writeHistoryPoint();
+    void resetHistoryFile();
 
     // Weather request hand-off between HTTP thread and main-thread flight loop
     void processWeatherRequest();
+    bool startHttpServerWithFallback(int preferredPort);
+    int httpActivePort_ = 15000;
     std::mutex weatherMutex_;
     std::condition_variable weatherCv_;
     bool weatherPending_ = false;
@@ -137,8 +147,12 @@ private:
     bool weatherResValid_ = false;
     double weatherReqLat_ = 0.0;
     double weatherReqLon_ = 0.0;
+    double weatherReqAltFt_ = 0.0;
+    std::string weatherReqIcao_;
     double weatherResDir_ = 0.0;
     double weatherResSpdKt_ = 0.0;
+    double weatherResTempC_ = 0.0;
+    double weatherResIsaDevC_ = 0.0;
 };
 
 } // namespace flightmap

@@ -42,14 +42,58 @@
 #include <XPLMDisplay.h>
 #include <XPLMMenus.h>
 #include <XPLMWeather.h>
+#include <XPLMNavigation.h>
 #endif
 
 #include <cmath>
 #include <chrono>
 #include <ctime>
 #include <cstdio>
+#include <cstring>
 
 namespace flightmap {
+
+#ifdef BUILD_XPLM_PLUGIN
+namespace {
+
+// Parse wind group from METAR (dddssKT / dddssGggKT / 00000KT); direction is true, speed in knots
+bool parseMetarWind(const char* metar, double& outDirDeg, double& outSpeedKt) {
+    if (!metar || !metar[0]) return false;
+    const char* p = metar;
+    while (*p) {
+        while (*p == ' ') ++p;
+        const char* start = p;
+        while (*p && *p != ' ') ++p;
+        size_t len = (size_t)(p - start);
+        if (len < 5 || len > 12) continue;
+        if (start[len - 2] != 'K' || start[len - 1] != 'T') continue;
+        // Skip variable (VRB) or undefined (///) direction groups
+        if (start[0] == 'V' || start[0] == '/') continue;
+        int dir = -1, spd = -1, consumed = 0;
+        if (std::sscanf(start, "%3d%2d%n", &dir, &spd, &consumed) == 2 &&
+            consumed >= 5 && dir >= 0 && dir <= 360 && spd >= 0 && spd <= 250) {
+            outDirDeg = (dir == 360) ? 0.0 : (double)dir;
+            outSpeedKt = (double)spd;
+            return true;
+        }
+    }
+    return false;
+}
+
+bool equalsNoCase(const char* a, const std::string& b) {
+    if (!a || std::strlen(a) != b.size()) return false;
+    for (size_t i = 0; i < b.size(); ++i) {
+        char c = a[i];
+        char d = b[i];
+        if (c >= 'a' && c <= 'z') c = (char)(c - 'a' + 'A');
+        if (d >= 'a' && d <= 'z') d = (char)(d - 'a' + 'A');
+        if (c != d) return false;
+    }
+    return true;
+}
+
+} // namespace
+#endif
 
 Plugin* Plugin::instance_ = nullptr;
 
@@ -128,18 +172,35 @@ bool Plugin::saveHttpPort(int port) {
     return true;
 }
 
-void Plugin::restartHttpServer() {
-    int newPort = httpPort_;
+bool Plugin::startHttpServerWithFallback(int preferredPort) {
     if (httpServer_) {
         httpServer_->stop();
         httpServer_.reset();
     }
     if (!jsBridge_) jsBridge_ = std::make_unique<JsBridge>();
-    httpServer_ = std::make_unique<HttpServer>();
-    if (!httpServer_->start(newPort, webRootPath_, jsBridge_.get())) {
-        FM_LOG("HTTP server restart failed on port %d", newPort);
+    for (int offset = 0; offset < 50; ++offset) {
+        int candidate = preferredPort + offset;
+        if (candidate > 65535) break;
+        auto server = std::make_unique<HttpServer>();
+        if (server->start(candidate, webRootPath_, jsBridge_.get())) {
+            if (offset > 0) {
+                FM_LOG("HTTP: port %d unavailable, using %d instead", preferredPort, candidate);
+            }
+            httpActivePort_ = candidate;
+            httpServer_ = std::move(server);
+            return true;
+        }
+    }
+    FM_LOG("HTTP: no free port found near %d", preferredPort);
+    httpActivePort_ = preferredPort;
+    return false;
+}
+
+void Plugin::restartHttpServer() {
+    if (startHttpServerWithFallback(httpPort_)) {
+        FM_LOG("HTTP server restarted on port %d", httpActivePort_);
     } else {
-        FM_LOG("HTTP server restarted on port %d", newPort);
+        FM_LOG("HTTP server restart failed on port %d", httpPort_);
     }
 }
 
@@ -158,17 +219,13 @@ bool Plugin::start(const char* pluginPath) {
     nav.loadAll(customDataPath_);
     nav.setFmsOutputPath(fmsOutputPath_);
 
-    // Position history log (columns: timestamp, lat, lon, altitude_m, heading_deg, groundspeed_mps)
-    bool historyIsNew = true;
-    {
-        std::ifstream chk(historyDir_ + "/flyhistory.txt");
-        historyIsNew = !chk.good();
-    }
-    historyFile_.open(historyDir_ + "/flyhistory.txt", std::ios::app);
+    // Position history log: start fresh each session (columns: timestamp, lat, lon, altitude_m, heading_deg, groundspeed_mps)
+    hasLastHistoryPoint_ = false;
+    lastBeaconOn_ = -1;
+    historyFile_.open(historyDir_ + "/flyhistory.txt", std::ios::out | std::ios::trunc);
     if (historyFile_.is_open()) {
-        if (historyIsNew) {
-            historyFile_ << "# timestamp, lat, lon, altitude_m, heading_deg, groundspeed_mps\n";
-        }
+        historyFile_ << "# timestamp, lat, lon, altitude_m, heading_deg, groundspeed_mps\n";
+        historyFile_.flush();
         FM_LOG("Position history: %s/flyhistory.txt", historyDir_.c_str());
     } else {
         FM_LOG("Failed to open position history file");
@@ -212,8 +269,7 @@ bool Plugin::enable() {
 
     // Start HTTP server for JS bridge (always on while plugin is enabled)
     jsBridge_ = std::make_unique<JsBridge>();
-    httpServer_ = std::make_unique<HttpServer>();
-    if (!httpServer_->start(httpPort_, webRootPath_, jsBridge_.get())) {
+    if (!startHttpServerWithFallback(httpPort_)) {
         FM_LOG("HTTP server start failed!");
     }
 
@@ -259,7 +315,7 @@ void Plugin::toggleMapWindow() {
     if (!mapBrowser_) {
         mapBrowser_ = std::make_unique<MapBrowser>();
         mapBrowser_->setWebRoot(webRootPath_);
-        mapBrowser_->setHttpPort(httpPort_);
+        mapBrowser_->setHttpPort(httpActivePort_);
 
         // Push airport stats after page loads
         mapBrowser_->setOnPageReady([this]() {
@@ -285,7 +341,7 @@ void Plugin::toggleMapWindow() {
 #endif
 }
 
-Plugin::WindInfo Plugin::getWeatherAt(double lat, double lon) {
+Plugin::WindInfo Plugin::getWeatherAt(double lat, double lon, const std::string& icao, double altitudeFt) {
     WindInfo out;
 #ifdef BUILD_XPLM_PLUGIN
     if (!enabled_) return out;
@@ -293,6 +349,8 @@ Plugin::WindInfo Plugin::getWeatherAt(double lat, double lon) {
     std::unique_lock<std::mutex> lock(weatherMutex_);
     weatherReqLat_ = lat;
     weatherReqLon_ = lon;
+    weatherReqIcao_ = icao;
+    weatherReqAltFt_ = altitudeFt;
     weatherDone_ = false;
     weatherPending_ = true;
     weatherCv_.notify_all();
@@ -305,43 +363,157 @@ Plugin::WindInfo Plugin::getWeatherAt(double lat, double lon) {
 
     out.windDirDeg = weatherResDir_;
     out.windSpeedKt = weatherResSpdKt_;
+    out.tempC = weatherResTempC_;
+    out.isaDevC = weatherResIsaDevC_;
     out.valid = weatherResValid_;
 #else
-    (void)lat; (void)lon;
+    (void)lat; (void)lon; (void)icao; (void)altitudeFt;
 #endif
     return out;
 }
 
 void Plugin::processWeatherRequest() {
 #ifdef BUILD_XPLM_PLUGIN
-    double lat = 0.0, lon = 0.0;
+    double lat = 0.0, lon = 0.0, reqAltFt = 0.0;
+    std::string icao;
     {
         std::lock_guard<std::mutex> lock(weatherMutex_);
         if (!weatherPending_) return;
         lat = weatherReqLat_;
         lon = weatherReqLon_;
+        icao = weatherReqIcao_;
+        reqAltFt = weatherReqAltFt_;
         weatherPending_ = false;
+    }
+    const bool aloft = reqAltFt > 0.0;
+
+    // Aloft query uses the requested MSL altitude directly; surface query uses airport elevation
+    double altitudeM = aloft ? reqAltFt * 0.3048 : 0.0;
+    if (!aloft && !icao.empty()) {
+        float qLat = (float)lat, qLon = (float)lon;
+        XPLMNavRef ref = XPLMFindNavAid(nullptr, icao.c_str(), &qLat, &qLon, nullptr, xplm_Nav_Airport);
+        if (ref != XPLM_NAV_NOT_FOUND) {
+            float aidHeight = 0.0f;
+            char aidId[32] = {};
+            XPLMGetNavAidInfo(ref, nullptr, nullptr, nullptr, &aidHeight, nullptr, nullptr, aidId, nullptr, nullptr);
+            if (equalsNoCase(aidId, icao) && std::isfinite(aidHeight) &&
+                aidHeight > -2000.0f && aidHeight < 30000.0f) {
+                altitudeM = (double)aidHeight * 0.3048;
+            }
+        }
     }
 
     XPLMWeatherInfo_t info = {};
     info.structSize = sizeof(info);
-    XPLMGetWeatherAtLocation(lat, lon, 0.0, &info);
+    // Returns true if detailed weather (airport METAR region) was found near this location
+    int detailed = XPLMGetWeatherAtLocation(lat, lon, altitudeM, &info);
 
-    double dir = info.wind_dir_alt;
-    double spdMs = info.wind_spd_alt;
-    bool valid = std::isfinite(dir) && std::isfinite(spdMs) && spdMs >= 0.0f;
-    if (!valid) {
+    // Interpolate wind from the defined wind layers at the target altitude (meters MSL);
+    // fall back to wind_dir_alt/wind_spd_alt for the requested altitude.
+    auto extractInfoWind = [&](double targetAltM, double& outDir, double& outSpdMs) -> bool {
+        struct Layer { double alt; double spd; double dir; };
+        Layer layers[XPLM_NUM_WIND_LAYERS];
+        int n = 0;
         for (int i = 0; i < XPLM_NUM_WIND_LAYERS; ++i) {
             const auto& w = info.wind_layers[i];
-            if (std::isfinite(w.direction) && std::isfinite(w.speed) &&
-                w.speed >= 0.0f && w.direction >= 0.0f) {
-                dir = w.direction;
-                spdMs = w.speed;
-                valid = true;
-                break;
+            if (!std::isfinite(w.alt_msl) || !std::isfinite(w.speed) || !std::isfinite(w.direction)) continue;
+            if (w.alt_msl < 0.0f || w.alt_msl > 30000.0f) continue;
+            if (w.speed < 0.0f || w.direction < 0.0f) continue;
+            layers[n].alt = (double)w.alt_msl;
+            layers[n].spd = (double)w.speed;
+            layers[n].dir = (double)w.direction;
+            n++;
+        }
+        for (int i = 1; i < n; ++i) {
+            Layer key = layers[i];
+            int j = i - 1;
+            while (j >= 0 && layers[j].alt > key.alt) { layers[j + 1] = layers[j]; --j; }
+            layers[j + 1] = key;
+        }
+        if (n > 0) {
+            if (targetAltM <= layers[0].alt) {
+                outDir = layers[0].dir;
+                outSpdMs = layers[0].spd;
+                return true;
+            }
+            if (targetAltM >= layers[n - 1].alt) {
+                outDir = layers[n - 1].dir;
+                outSpdMs = layers[n - 1].spd;
+                return true;
+            }
+            for (int i = 1; i < n; ++i) {
+                if (targetAltM <= layers[i].alt) {
+                    double span = layers[i].alt - layers[i - 1].alt;
+                    double t = span > 0.0 ? (targetAltM - layers[i - 1].alt) / span : 0.0;
+                    constexpr double kPi = 3.14159265358979323846;
+                    double d0 = layers[i - 1].dir * kPi / 180.0;
+                    double d1 = layers[i].dir * kPi / 180.0;
+                    double u0 = -layers[i - 1].spd * std::sin(d0), v0 = -layers[i - 1].spd * std::cos(d0);
+                    double u1 = -layers[i].spd * std::sin(d1), v1 = -layers[i].spd * std::cos(d1);
+                    double u = u0 + (u1 - u0) * t, v = v0 + (v1 - v0) * t;
+                    outSpdMs = std::sqrt(u * u + v * v);
+                    double dir = std::atan2(-u, -v) * 180.0 / kPi;
+                    if (dir < 0.0) dir += 360.0;
+                    outDir = dir;
+                    return true;
+                }
             }
         }
+        if (std::isfinite(info.wind_dir_alt) && std::isfinite(info.wind_spd_alt) &&
+            info.wind_spd_alt >= 0.0f && info.wind_dir_alt >= 0.0f) {
+            outDir = info.wind_dir_alt;
+            outSpdMs = info.wind_spd_alt;
+            return true;
+        }
+        return false;
+    };
+
+    double infoDir = 0.0, infoSpdMs = 0.0;
+    bool infoValid = extractInfoWind(aloft ? altitudeM : 0.0, infoDir, infoSpdMs);
+
+    double dir = 0.0, spdMs = 0.0;
+    bool valid = false;
+    if (aloft) {
+        // Aloft wind: best available data at the requested altitude (no METAR fallback)
+        if (infoValid) {
+            dir = infoDir;
+            spdMs = infoSpdMs;
+            valid = true;
+        }
+    } else {
+        // Use simulator output when detailed airport weather is available at this location
+        if (detailed && infoValid) {
+            dir = infoDir;
+            spdMs = infoSpdMs;
+            valid = true;
+        }
+        // Far airports: XPLMGetWeatherAtLocation only has best-effort data outside the local region,
+        // so read the last-downloaded METAR wind group for the airport instead
+        if (!icao.empty() && !(detailed && infoValid)) {
+            XPLMFixedString150_t metar = {};
+            XPLMGetMETARForAirport(icao.c_str(), &metar);
+            double mDir = 0.0, mSpdKt = 0.0;
+            if (parseMetarWind(metar.buffer, mDir, mSpdKt)) {
+                dir = mDir;
+                spdMs = mSpdKt / 1.9438444924406;
+                valid = true;
+            }
+        }
+        if (!valid && infoValid) {
+            dir = infoDir;
+            spdMs = infoSpdMs;
+            valid = true;
+        }
     }
+
+    double tempC = 0.0, isaDevC = 0.0;
+    const double isaAltFt = aloft ? reqAltFt : 0.0;
+    if (std::isfinite(info.temperature_alt)) {
+        tempC = (double)info.temperature_alt;
+        const double isaTemp = isaAltFt > 36089.0 ? -56.5 : (15.0 - 1.9812 * isaAltFt / 1000.0);
+        isaDevC = tempC - isaTemp;
+    }
+
     if (!std::isfinite(dir)) dir = 0.0;
     if (!std::isfinite(spdMs) || spdMs < 0.0) spdMs = 0.0;
     while (dir < 0.0) dir += 360.0;
@@ -351,6 +523,8 @@ void Plugin::processWeatherRequest() {
         std::lock_guard<std::mutex> lock(weatherMutex_);
         weatherResDir_ = dir;
         weatherResSpdKt_ = spdMs * 1.9438444924406;
+        weatherResTempC_ = tempC;
+        weatherResIsaDevC_ = isaDevC;
         weatherResValid_ = valid;
         weatherDone_ = true;
     }
@@ -375,6 +549,9 @@ void Plugin::update() {
     static XPLMDataRef spdRef = XPLMFindDataRef("sim/flightmodel/position/groundspeed");
     static XPLMDataRef altRef = XPLMFindDataRef("sim/flightmodel/position/elevation");
     static XPLMDataRef localTimeRef = XPLMFindDataRef("sim/time/local_time_sec");
+    static XPLMDataRef flightTimeRef = XPLMFindDataRef("sim/time/total_flight_time_sec");
+    static XPLMDataRef beaconRef = XPLMFindDataRef("sim/cockpit/electrical/beacon_lights_on");
+    if (!beaconRef) beaconRef = XPLMFindDataRef("sim/cockpit2/switches/beacon_on");
 
     if (latRef && lonRef) {
         acLat_ = XPLMGetDatad(latRef);
@@ -384,8 +561,29 @@ void Plugin::update() {
         acAlt_ = altRef ? XPLMGetDataf(altRef) : 0.0f;
     }
     simLocalTimeSec_ = localTimeRef ? (double)XPLMGetDataf(localTimeRef) : 0.0;
+    simFlightTimeSec_ = flightTimeRef ? (double)XPLMGetDataf(flightTimeRef) : 0.0;
+
+    // Beacon light switch delimits flights: turning it on starts a fresh history record
+    if (beaconRef) {
+        int beacon = XPLMGetDatai(beaconRef) ? 1 : 0;
+        if (lastBeaconOn_ == 0 && beacon == 1) {
+            resetHistoryFile();
+            FM_LOG("Flight history reset: beacon light switched on");
+        }
+        lastBeaconOn_ = beacon;
+    }
     writeHistoryPoint();
 #endif
+}
+
+void Plugin::resetHistoryFile() {
+    historyFile_.close();
+    historyFile_.open(historyDir_ + "/flyhistory.txt", std::ios::out | std::ios::trunc);
+    if (historyFile_.is_open()) {
+        historyFile_ << "# timestamp, lat, lon, altitude_m, heading_deg, groundspeed_mps\n";
+        historyFile_.flush();
+    }
+    hasLastHistoryPoint_ = false;
 }
 
 void Plugin::writeHistoryPoint() {
@@ -396,8 +594,9 @@ void Plugin::writeHistoryPoint() {
         auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(now - lastHistoryWrite_).count();
         if (ms < 1000) return;
     }
-    lastHistoryWrite_ = now;
     if (std::abs(acLat_) < 0.0001 && std::abs(acLon_) < 0.0001) return;
+
+    lastHistoryWrite_ = now;
     std::time_t t = std::time(nullptr);
     std::tm tmBuf{};
 #ifdef _WIN32
@@ -413,6 +612,9 @@ void Plugin::writeHistoryPoint() {
                   (double)acHeading_, (double)acSpeed_);
     historyFile_ << line;
     historyFile_.flush();
+    hasLastHistoryPoint_ = true;
+    lastHistoryLat_ = acLat_;
+    lastHistoryLon_ = acLon_;
 #endif
 }
 
@@ -434,8 +636,8 @@ static float flightLoopCallback(float elapsedMe, float elapsedSim, int counter, 
 }
 
 PLUGIN_API int XPluginStart(char* outName, char* outSig, char* outDesc) {
-    std::strcpy(outName, "FlightMap");
-    std::strcpy(outSig, "Rayleigh.flightmap.xplane12");
+    std::strcpy(outName, "FlightMap V1.0.0");
+    std::strcpy(outSig, "Rayleigh.flightmap");
     std::strcpy(outDesc, "FlightMap - Taxi Map, Navigation, Route Planning & FMS Export");
 
     gPlugin = new Plugin();

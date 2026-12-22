@@ -246,7 +246,7 @@ This project is licensed under the **GNU General Public License v3.0 (GPL-3.0)**
 
 Third-party components & data:
 - **X-Plane SDK 4.4.0r2** — BSD-style license, copyright Laminar Research / Sandy Barbour & Ben Supnik
-- **NCEPLIBS-g2c** — the GRIB2 decoding code in `src/nav/grib2/` is adapted from the C implementation of [NCEPLIBS-g2c](https://github.com/NOAA-EMC/NCEPLIBS-g2c) by NOAA-EMC, licensed under LGPL-3.0 (compatible with GPL-3.0); original copyright notices and license text are in `src/nav/grib2/LICENSE.md`
+- **NCEPLIBS-g2c** — the GRIB2 decoding code in `src/nav/grib2/` is adapted from the C implementation of [NCEPLIBS-g2c](https://github.com/NOAA-EMC/NCEPLIBS-g2c) by NOAA-EMC, licensed under LGPL-3.0; original copyright notices and license text are in `src/nav/grib2/LICENSE.md`
 - **Leaflet** / **Leaflet.VectorGrid** — BSD-2-Clause / ISC
 - **Natural Earth** — Public Domain
 - Offline tiles are sourced from ArcGIS World Dark Gray Base, owned by Esri and its data providers, for personal study use only
