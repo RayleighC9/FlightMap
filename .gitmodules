@@ -1,0 +1,3 @@
+[submodule "SDK4.4.0r2"]
+	path = SDK4.4.0r2
+	url = https://github.com/X-Plane/xpsdk.git
