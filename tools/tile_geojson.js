@@ -20,8 +20,12 @@ function writeProgress(status, done, total, message) {
 const geoDir = path.join(__dirname, '..', 'res', 'webmap', 'assets', 'geojson');
 const tileFine = path.join(geoDir, 'tiled');
 const tileCoarse = path.join(geoDir, 'tiled_coarse');
+const tileDetail = path.join(geoDir, 'tiled_small');
 const FINE = 5;
 const COARSE = 20;
+const DETAIL = 0.5;
+const DETAIL_LAYERS = new Set(['gate_labels.geojson', 'taxiway_labels.geojson',
+    'airport_markings.geojson', 'airport_holds.geojson']);
 // Layers only displayed at zoom >= 7 always use fine tiles; skip coarse copies.
 const COARSE_SKIP = new Set([
     'airport_layout.geojson', 'airport_taxiways.geojson', 'runways.geojson',
@@ -31,8 +35,10 @@ const COARSE_SKIP = new Set([
 
 fs.rmSync(tileFine, { recursive: true, force: true });
 fs.rmSync(tileCoarse, { recursive: true, force: true });
+fs.rmSync(tileDetail, { recursive: true, force: true });
 fs.mkdirSync(tileFine, { recursive: true });
 fs.mkdirSync(tileCoarse, { recursive: true });
+fs.mkdirSync(tileDetail, { recursive: true });
 
 function addPointCell(lon, lat, set, cell) {
     if (!isFinite(lon) || !isFinite(lat)) return;
@@ -74,20 +80,104 @@ function writeTiles(rootDir, layerName, cells) {
     return keys;
 }
 
-const files = fs.readdirSync(geoDir).filter(f => f.endsWith('.geojson'));
+// Keep the named ATC network for selection. Suppress its duplicate stroke only
+// where a nearby, similarly oriented yellow line covers the segment.
+function flagPaintedEdges(lines, edges) {
+    if (!edges?.length || !lines.length) return;
+    const origin = lines[0][0];
+    const mx = 111320 * Math.cos(origin[1]*Math.PI/180);
+    const local = p => [(p[0]-origin[0])*mx, (p[1]-origin[1])*110540];
+    const grid = new Map();
+    function cells(a,b,pad,visit) {
+        const x1=Math.floor((Math.max(a[0],b[0])+pad)/40), y1=Math.floor((Math.max(a[1],b[1])+pad)/40);
+        const x0=Math.floor((Math.min(a[0],b[0])-pad)/40), y0=Math.floor((Math.min(a[1],b[1])-pad)/40);
+        if ((x1-x0+1)*(y1-y0+1)>10000) return;
+        for (let x=x0; x<=x1; x++) for (let y=y0; y<=y1; y++) visit(x+','+y);
+    }
+    for (const line of lines) {
+        let a=local(line[0]);
+        for (let i=1; i<line.length; i++) {
+            const b=local(line[i]), dx=b[0]-a[0], dy=b[1]-a[1];
+            const segment={a,dx,dy,len:Math.hypot(dx,dy)};
+            if (segment.len>0) cells(a,b,0,key => {
+                if (!grid.has(key)) grid.set(key,[]);
+                grid.get(key).push(segment);
+            });
+            a=b;
+        }
+    }
+    for (const f of edges) {
+        const [a,b]=f.geometry.coordinates.map(local);
+        const dx=b[0]-a[0], dy=b[1]-a[1], len=Math.hypot(dx,dy);
+        let hits=0;
+        for (const t of [.2,.5,.8]) {
+            const p=[a[0]+t*dx,a[1]+t*dy];
+            let hit=false;
+            cells(p,p,30,key => {
+                for (const s of grid.get(key) || []) {
+                    const alignment=Math.abs(dx*s.dx+dy*s.dy)/(len*s.len || 1);
+                    if (alignment<0.82) continue;
+                    const x=p[0]-s.a[0], y=p[1]-s.a[1];
+                    const u=Math.min(1, Math.max(0,(x*s.dx+y*s.dy)/(s.len*s.len)));
+                    if (Math.hypot(x-u*s.dx,y-u*s.dy)<=(alignment>=0.96 ? 30 : 16)) { hit=true; break; }
+                }
+            });
+            if (hit) hits++;
+        }
+        if (hits>=2) f.properties.painted=true;
+    }
+}
+
+const files = fs.readdirSync(geoDir).filter(f => f.endsWith('.geojson')).sort();
+const taxiFile = 'airport_taxiways.geojson';
+const taxiData = files.includes(taxiFile) ? JSON.parse(fs.readFileSync(path.join(geoDir,taxiFile),'utf8')) : null;
+const taxiByAirport = new Map();
+for (const f of taxiData?.features || []) {
+    const id = f.properties.icao;
+    if (!taxiByAirport.has(id)) taxiByAirport.set(id, []);
+    taxiByAirport.get(id).push(f);
+}
 const manifest = {
     cellSize: FINE,
     coarseCellSize: COARSE,
     originLon: 0,
     originLat: 0,
+    detailCellSize: DETAIL,
     layers: {},
-    coarseLayers: {}
+    coarseLayers: {},
+    detailLayers: {},
+    markingCells: {}
 };
 
 writeProgress('running', 62, 100, 'Tiling GeoJSON...');
 for (let fi = 0; fi < files.length; fi++) {
     const file = files[fi];
-    const data = JSON.parse(fs.readFileSync(path.join(geoDir, file), 'utf8'));
+    const data = file === taxiFile ? taxiData : JSON.parse(fs.readFileSync(path.join(geoDir, file), 'utf8'));
+    const isDetail = DETAIL_LAYERS.has(file);
+    if (isDetail) {
+        const detailCells = new Map();
+        for (const feature of data.features || []) {
+            if (!feature || !feature.geometry || !feature.geometry.coordinates) continue;
+            const dk = new Set();
+            walkCoords(feature.geometry.coordinates, dk, DETAIL);
+            // Each occupied cell carries the complete airport, so the route
+            // planner needs a single request even across a tile boundary.
+            if (file === 'airport_markings.geojson' && dk.size) {
+                manifest.markingCells[feature.properties.icao] = dk.values().next().value;
+                flagPaintedEdges(feature.geometry.coordinates, taxiByAirport.get(feature.properties.icao));
+            }
+            for (const key of dk) {
+                let arr = detailCells.get(key);
+                if (!arr) { arr = []; detailCells.set(key, arr); }
+                arr.push(feature);
+            }
+        }
+        const layerName = file.replace(/\.geojson$/, '');
+        const dKeys = writeTiles(tileDetail, layerName, detailCells);
+        manifest.detailLayers[file] = dKeys;
+        console.log(file, 'detail tiles:', dKeys.length);
+        continue;
+    }
     const fineCells = new Map();
     const coarseCells = new Map();
     const skipCoarse = COARSE_SKIP.has(file);

@@ -482,13 +482,14 @@ static std::string handleRequest(const std::string& method, const std::string& p
         rp.routeType = extract("route_type");
 
         std::string error;
-        auto wps = NavDataService::instance().buildFullRoute(rp, error);
+        NavDataService::SelectedProcedures selected;
+        auto wps = NavDataService::instance().buildFullRoute(rp, error, &selected);
         if (wps.empty()) {
             std::string errJson = "{\"error\":\"" + error + "\"}";
             return "HTTP/1.1 400 Bad Request\r\nContent-Type: application/json\r\nAccess-Control-Allow-Origin: *\r\n\r\n" + errJson;
         }
 
-        std::string json = "{\"waypoints\":[";
+        std::string json = "{\"sid\":\"" + selected.sid + "\",\"star\":\"" + selected.star + "\",\"waypoints\":[";
         for (size_t i = 0; i < wps.size(); ++i) {
             if (i) json += ",";
             json += "{\"type\":\"" + wps[i].type + "\",\"name\":\"" + wps[i].name +

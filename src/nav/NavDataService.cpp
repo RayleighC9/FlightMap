@@ -22,6 +22,7 @@
 #endif
 
 #include "nav/NavDataService.h"
+#include "nav/LooplessRoutes.h"
 #include "nav/CifpParser.h"
 
 #include <algorithm>
@@ -130,16 +131,57 @@ std::string mapNavTypeStr(const std::string& nt) {
     return "11";
 }
 
+// CIFP 22..27: altitude descriptor, altitude 1/2, TA, speed descriptor and IAS.
+static int parseLevel(std::string text) {
+    text = trimStr(text);
+    const bool fl = text.rfind("FL", 0) == 0;
+    if (fl) text.erase(0, 2);
+    if (text.empty() || text.size() > 5 || text.find_first_not_of("0123456789") != std::string::npos) return 0;
+    return std::stoi(text) * (fl ? 100 : 1);
+}
+
+static void mergeLimits(FixLimits& dst, const FixLimits& src) {
+    auto ceiling = [](int a, int b) { return a && b ? std::min(a, b) : std::max(a, b); };
+    dst.minFt = std::max(dst.minFt, src.minFt);
+    dst.maxFt = ceiling(dst.maxFt, src.maxFt);
+    dst.minKt = std::max(dst.minKt, src.minKt);
+    dst.maxKt = ceiling(dst.maxKt, src.maxKt);
+}
+
+static FixLimits readLimits(const std::vector<std::string>& parts) {
+    FixLimits r;
+    if (parts.size() < 25) return r;
+    auto code = trimStr(parts[22]);
+    const int a = parseLevel(parts[23]), b = parseLevel(parts[24]);
+    if (code == "B" && a && b) {
+        r.minFt = std::min(a,b);
+        r.maxFt = std::max(a,b);
+    } else if (code == "+" || code == "H" || code == "J") r.minFt = a;
+    else if (code == "-") r.maxFt = a;
+    else if (code.empty() || code == "@" || code == "G" || code == "I") r.minFt = r.maxFt = a;
+    if (parts.size() > 27) {
+        auto desc = trimStr(parts[26]);
+        int speed = parseLevel(parts[27]);
+        if (speed > 0 && speed < 600) {
+            if (desc == "+" || desc == "@") r.minKt = speed;
+            if (desc == "-" || desc == "@" || desc.empty()) r.maxKt = speed;
+        }
+    }
+    return r;
+}
+
 std::vector<ProcedureFix> extractFixes(const std::vector<ProcedureLeg>& legs) {
     std::vector<ProcedureFix> out;
     for (const auto& leg : legs) {
         ProcedureFix f;
         f.name = upperStr(trimStr(leg.fix));
         if (f.name.empty()) continue;
+        f.limits = leg.limits;
         f.region = upperStr(trimStr(leg.fixRegion));
         f.section = upperStr(trimStr(leg.fixSection));
         if (!out.empty() && out.back().name == f.name &&
             (out.back().region.empty() || f.region.empty() || out.back().region == f.region)) {
+            mergeLimits(out.back().limits, f.limits);
             continue;
         }
         out.push_back(f);
@@ -278,6 +320,7 @@ void NavDataService::loadFixData(const std::string& filepath) {
                         std::string region = upperStr(parts[4]);
                         if (!region.empty()) {
                             fixRegionDb_[name + "|" + region] = {lat, lon};
+                            briefing_.fixes.emplace(name, BriefingData::Beacon{{lat,lon},11,region,0});
                         }
                     }
                 }
@@ -326,6 +369,8 @@ void NavDataService::loadNavData(const std::string& filepath) {
                 if (parts.size() >= 10) region = upperStr(parts[9]);
 
                 std::lock_guard<std::recursive_mutex> lock(mutex_);
+                if (navType=="2" || navType=="3")
+                    briefing_.fixes.emplace(name, BriefingData::Beacon{{lat,lon},navType=="2"?2:3,region,std::atoi(parts[4].c_str())});
                 auto isPrimary = [](const std::string& t) {
                     return t == "2" || t == "3" || t == "4" || t == "5" ||
                            t == "6" || t == "7" || t == "8";
@@ -423,8 +468,10 @@ void NavDataService::loadAirwayData(const std::string& filepath) {
                         edgeCount++;
                     }
                 };
-                addEdge(fromKey, toKey);
-                addEdge(toKey, fromKey);
+                // earth_awy column 7: N = both, F = forward, B = backward.
+                const auto direction = upperStr(parts[6]);
+                if (direction != "B") addEdge(fromKey, toKey);
+                if (direction != "F") addEdge(toKey, fromKey);
             }
         } catch (...) {
   // aligned with app.py
@@ -452,6 +499,21 @@ void NavDataService::loadCycleInfo(const std::string& filepath) {
     }
 }
 
+static void readAirportLevels(const std::string& dir, const std::string& id, CifpAirportData& data) {
+    std::ifstream input(dir + "/../earth_aptmeta.dat");
+    std::string line;
+    while (std::getline(input, line)) {
+        if (line.compare(0, id.size(), id) != 0) continue;
+        std::istringstream row(line);
+        std::string code, skip, ta, tl;
+        if (row >> code >> skip >> skip >> skip >> skip >> skip >> skip >> skip >> ta >> tl && code == id) {
+            data.transitionFt = parseLevel(ta);
+            data.transitionLevelFt = parseLevel(tl);
+            break;
+        }
+    }
+}
+
 void NavDataService::loadCifpData(const std::string& cifpDir) {
   // loading
     std::vector<std::string> icaos = {"ZBAA", "ZSSS", "ZSPD", "ZGGG"};
@@ -459,6 +521,7 @@ void NavDataService::loadCifpData(const std::string& cifpDir) {
         std::string filepath = cifpDir + "/" + icao + ".dat";
         CifpAirportData data;
         if (parseCifpFile(filepath, data)) {
+            readAirportLevels(cifpDir, icao, data);
             std::lock_guard<std::recursive_mutex> lock(mutex_);
             airportCache_[icao] = std::move(data);
             std::cerr << "[FlightMap] Cached airport " << icao << std::endl;
@@ -470,6 +533,7 @@ bool NavDataService::loadSingleAirport(const std::string& icao, const std::strin
     std::string filepath = cifpDir + "/" + icao + ".dat";
     CifpAirportData data;
     if (!parseCifpFile(filepath, data)) return false;
+    readAirportLevels(cifpDir, icao, data);
     std::lock_guard<std::recursive_mutex> lock(mutex_);
     airportCache_[icao] = std::move(data);
     std::cerr << "[FlightMap] Cached airport " << icao << std::endl;
@@ -479,6 +543,7 @@ bool NavDataService::loadSingleAirport(const std::string& icao, const std::strin
 void NavDataService::loadAll(const std::string& customDataPath) {
     std::lock_guard<std::recursive_mutex> lock(mutex_);
     customDataPath_ = customDataPath;
+    briefing_.load(customDataPath);
 
     std::string sep = "/";
 
@@ -1031,6 +1096,7 @@ bool NavDataService::parseCifpFile(const std::string& filepath, CifpAirportData&
                 leg.fix = parts.size() > 4 ? parts[4] : "";
                 leg.fixRegion = parts.size() > 5 ? upperStr(trimStr(parts[5])) : "";
                 leg.fixSection = parts.size() > 6 ? upperStr(trimStr(parts[6])) : "";
+                leg.limits = readLimits(parts);
                 leg.pathTerm = parts.size() > 11 ? parts[11] : "";
                 out.sidLegs[sidName].push_back(leg);
 
@@ -1058,6 +1124,7 @@ bool NavDataService::parseCifpFile(const std::string& filepath, CifpAirportData&
                 leg.fix = parts.size() > 4 ? parts[4] : "";
                 leg.fixRegion = parts.size() > 5 ? upperStr(trimStr(parts[5])) : "";
                 leg.fixSection = parts.size() > 6 ? upperStr(trimStr(parts[6])) : "";
+                leg.limits = readLimits(parts);
                 leg.pathTerm = parts.size() > 11 ? parts[11] : "";
                 out.starLegs[starName].push_back(leg);
 
@@ -1092,6 +1159,7 @@ bool NavDataService::parseCifpFile(const std::string& filepath, CifpAirportData&
                 leg.fix = parts.size() > 4 ? parts[4] : "";
                 leg.fixRegion = parts.size() > 5 ? upperStr(trimStr(parts[5])) : "";
                 leg.fixSection = parts.size() > 6 ? upperStr(trimStr(parts[6])) : "";
+                leg.limits = readLimits(parts);
                 leg.pathTerm = parts.size() > 11 ? parts[11] : "";
                 out.appLegs[appName].push_back(leg);
             }
@@ -1159,6 +1227,23 @@ bool NavDataService::parseCifpFile(const std::string& filepath, CifpAirportData&
     expandRunwayKeys(out.sids);
     expandRunwayKeys(out.stars);
 
+    // A common leg of a runway-specific procedure is not a separate
+    // all-runways procedure. Keep the UI lists and search candidates identical.
+    auto includeShared = [](auto& byRunway) {
+        auto common = byRunway.find("default");
+        if (common == byRunway.end()) return;
+        std::set<std::string> restricted;
+        for (const auto& [rwy, names] : byRunway)
+            if (rwy != "default") restricted.insert(names.begin(), names.end());
+        auto& shared = common->second;
+        shared.erase(std::remove_if(shared.begin(), shared.end(),
+            [&](const auto& name) { return restricted.count(name); }), shared.end());
+        for (auto& [rwy, names] : byRunway)
+            if (rwy != "default") names.insert(names.end(), shared.begin(), shared.end());
+    };
+    includeShared(out.sids);
+    includeShared(out.stars);
+
     dedupeAndDefault(out.sids);
     dedupeAndDefault(out.stars);
     dedupeAndDefault(out.approaches);
@@ -1223,80 +1308,72 @@ bool NavDataService::parseCifpFile(const std::string& filepath, CifpAirportData&
 
 
 bool NavDataService::findRouteInternal(const std::string& startFix, const std::string& endFix,
-                                std::vector<std::tuple<std::string, std::string, std::string>>& pathEdges,
-                                const std::string& routeType) {
-    std::lock_guard<std::recursive_mutex> lock(mutex_);
-
-    if (airwayGraph_.find(startFix) == airwayGraph_.end() ||
-        airwayGraph_.find(endFix) == airwayGraph_.end()) {
-        return false;
-    }
-
-    using PQEntry = std::pair<double, std::string>;
-
-    auto runSearch = [&](int levelFilter) -> bool {
-        std::priority_queue<PQEntry, std::vector<PQEntry>, std::greater<PQEntry>> pq;
-        std::unordered_map<std::string, double> bestDist;
-        std::unordered_map<std::string, std::pair<std::string, std::string>> prev; // node -> (from, airway)
-
-        pq.push({0.0, startFix});
-        bestDist[startFix] = 0.0;
-        prev[startFix] = {"", ""};
-
-        while (!pq.empty()) {
-            auto [dist, current] = pq.top();
-            pq.pop();
-
-            auto bestIt = bestDist.find(current);
-            if (bestIt != bestDist.end() && dist > bestIt->second + 1e-9) continue;
-
-            if (current == endFix) {
-                std::vector<std::pair<std::string, std::string>> revEdges;
-                std::unordered_map<std::string, std::string> revAirways;
-                std::string cur = endFix;
-                while (cur != startFix) {
-                    auto pit = prev.find(cur);
-                    if (pit == prev.end() || pit->second.first.empty()) break;
-                    revEdges.push_back({pit->second.first, cur});
-                    revAirways[cur] = pit->second.second;
-                    cur = pit->second.first;
-                }
-                std::reverse(revEdges.begin(), revEdges.end());
-                for (const auto& [f, t] : revEdges) {
-                    pathEdges.push_back({f, t, revAirways[t]});
-                }
-                return !revEdges.empty();
-            }
-
-            auto git = airwayGraph_.find(current);
-            if (git == airwayGraph_.end()) continue;
-
-            for (const auto& edge : git->second) {
-                if (levelFilter != 0 && edge.level != levelFilter) continue;
-                double newDist = dist + edge.distanceNm;
-                auto bit = bestDist.find(edge.toFix);
-                if (bit == bestDist.end() || newDist < bit->second - 1e-9) {
-                    bestDist[edge.toFix] = newDist;
-                    prev[edge.toFix] = {current, edge.airway};
-                    pq.push({newDist, edge.toFix});
-                }
-            }
-        }
-        return false;
-    };
-
-    int levelFilter = 0;
-    if (routeType == "high") levelFilter = 2;
-    else if (routeType == "low") levelFilter = 1;
-
-    if (levelFilter != 0 && runSearch(levelFilter)) return true;
-
-    // Fallback to the full airway graph when the requested altitude band has no path
-    pathEdges.clear();
-    return runSearch(0);
+                                       RouteEdges& edges, const std::string& routeType) {
+    std::string start, end;
+    return shortestConnection({{startFix, 0.0}}, {{endFix, 0.0}}, routeType, edges, start, end);
 }
 
-
+// Multi-source Dijkstra. The virtual first and last edges represent the
+// terminal procedures, including the link between STAR and approach.
+bool NavDataService::shortestConnection(const TerminalCosts& starts, const TerminalCosts& ends,
+                                        const std::string& routeType, RouteEdges& edges,
+                                        std::string& start, std::string& end, int* usedLevel,
+                                        const std::string& onlyAirway) {
+    std::lock_guard<std::recursive_mutex> lock(mutex_);
+    edges.clear();
+    if (starts.empty() || ends.empty()) return false;
+    auto search = [&](int level) {
+        using Entry = std::pair<double, std::string>;
+        std::priority_queue<Entry, std::vector<Entry>, std::greater<Entry>> queue;
+        TerminalCosts distance = starts;
+        std::unordered_map<std::string, std::pair<std::string, std::string>> prev;
+        for (const auto& [node, cost] : starts) queue.emplace(cost, node);
+        double best = 1e18;
+        end.clear();
+        while (!queue.empty()) {
+            const auto [d, node] = queue.top();
+            queue.pop();
+            if (d >= best) break;
+            if (d > distance.at(node)) continue;
+            auto target = ends.find(node);
+            if (target != ends.end() && d + target->second < best) {
+                best = d + target->second;
+                end = node;
+            }
+            auto next = airwayGraph_.find(node);
+            if (next == airwayGraph_.end()) continue;
+            for (const auto& edge : next->second) {
+                if (level && edge.level != level) continue;
+                // earth_awy.dat can assign multiple airway designators to one leg.
+                if (!onlyAirway.empty() && edge.airway != onlyAirway &&
+                    ("-" + edge.airway + "-").find("-" + onlyAirway + "-") == std::string::npos) continue;
+                const double cost = d + edge.distanceNm;
+                auto old = distance.find(edge.toFix);
+                if (cost >= best || (old != distance.end() && cost >= old->second - 1e-9)) continue;
+                distance[edge.toFix] = cost;
+                prev[edge.toFix] = {node, onlyAirway.empty() ? edge.airway : onlyAirway};
+                queue.emplace(cost, edge.toFix);
+            }
+        }
+        if (end.empty()) return false;
+        start = end;
+        while (true) {
+            auto p = prev.find(start);
+            if (p == prev.end()) break;
+            edges.emplace_back(p->second.first, start, p->second.second);
+            start = p->second.first;
+        }
+        std::reverse(edges.begin(), edges.end());
+        return true;
+    };
+    const int band = routeType == "high" ? 2 : routeType == "low" ? 1 : 0;
+    if (band && search(band)) {
+        if (usedLevel) *usedLevel = band;
+        return true;
+    }
+    if (usedLevel) *usedLevel = 0;
+    return search(0);
+}
 
 std::string NavDataService::detectSidTransition(const std::string& dep, const std::string& sid,
                                                   const CifpAirportData* depData) {
@@ -1366,8 +1443,83 @@ std::string NavDataService::getWaypointType(const std::string& name) const {
 
 
 
-std::vector<Waypoint> NavDataService::buildFullRoute(const RouteParams& params, std::string& errorOut) {
-    std::vector<Waypoint> waypoints;
+// Parse the explicit part once. A named airway must be traversable in the
+// requested direction. A bare pair of fixes, DCT and DRCT all denote direct legs.
+bool NavDataService::expandVia(const RouteParams& params, double lat, double lon,
+                               std::vector<Waypoint>& points, std::string& error) {
+    std::lock_guard<std::recursive_mutex> guard(mutex_);
+    std::istringstream input(params.via);
+    std::vector<std::string> words;
+    for (std::string w; input >> w;) {
+        if (words.size() >= 512 || w.size() > 12 || w.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789") != std::string::npos) {
+            error = "Invalid route token: " + w;
+            return false;
+        }
+        words.push_back(w);
+    }
+    auto direct = [](const std::string& w) { return w == "DCT" || w == "DRCT"; };
+    if (words.empty() || direct(words.front()) || direct(words.back())) {
+        error = "Missing enroute fix";
+        return false;
+    }
+    auto addNode = [&](const std::string& node, const std::string& via) {
+        const auto& xy = graphNodeCoords_.at(node);
+        points.push_back({getWaypointTypeFromNodeKey(node), nodeNameFromKey(node), via,
+                          xy.first, xy.second, "ENR", {}});
+        lat = xy.first;
+        lon = xy.second;
+    };
+    std::string node;
+    auto addDirect = [&](const std::string& name) {
+        node = resolveGraphNode(name, lat, lon);
+        if (!node.empty()) addNode(node, "DRCT");
+        else {
+            if (!getCoord(name, lat, lon)) {
+                error = "Unknown fix: " + name;
+                return false;
+            }
+            points.push_back({getWaypointTypeForLeg(name,"",""),name,"DRCT",lat,lon,"ENR",{}});
+        }
+        return true;
+    };
+    if (!addDirect(words.front())) return false;
+    static const std::regex designator("[A-Z]{1,2}[0-9]{1,4}[A-Z]?");
+    for (size_t i = 1; i < words.size();) {
+        const auto& word = words[i++];
+        if (direct(word)) {
+            if (direct(words[i]) || !addDirect(words[i++])) {
+                if (error.empty()) error = "Missing fix after DCT";
+                return false;
+            }
+            continue;
+        }
+        const bool airway = std::regex_match(word, designator);
+        if (!airway) {
+            if (!addDirect(word)) return false;
+            continue;
+        }
+        if (i == words.size()) { error = "Missing exit fix: " + word; return false; }
+        const auto& exit = words[i++];
+        TerminalCosts targets;
+        auto names = nodesByName_.find(exit);
+        if (names != nodesByName_.end())
+            for (const auto& k : names->second) if (k != node) targets[k] = 0;
+        std::string begin, end;
+        RouteEdges edges;
+        if (node.empty() || !shortestConnection({{node,0}}, targets, "", edges, begin, end, nullptr, word)) {
+            error = "Disconnected airway: " + points.back().name + " " + word + " " + exit;
+            return false;
+        }
+        for (const auto& edge : edges) addNode(std::get<1>(edge), word);
+        node = end;
+    }
+    return true;
+}
+
+std::vector<Waypoint> NavDataService::buildFullRoute(const RouteParams& params, std::string& errorOut,
+                                                     SelectedProcedures* selected,
+                                                     std::vector<RouteOption>* alternatives) {
+    if (alternatives) alternatives->clear();
 
     auto loadIfNeeded = [&](const std::string& icao) -> CifpAirportData* {
         CifpAirportData* data = getAirportInfo(icao);
@@ -1390,197 +1542,578 @@ std::vector<Waypoint> NavDataService::buildFullRoute(const RouteParams& params, 
     std::string rwyDep = cleanRwy(params.rwyDep);
     std::string rwyArr = cleanRwy(params.rwyArr);
 
-    std::string sid = params.sid;
-    if (sid.empty() || sid == "DEFAULT") {
-        auto it = depData->sids.find(rwyDep);
-        const std::vector<std::string>* list = nullptr;
-        if (it != depData->sids.end()) list = &it->second;
-        else {
-            auto dit = depData->sids.find("default");
-            if (dit != depData->sids.end()) list = &dit->second;
-        }
-        sid = (list && !list->empty()) ? (*list)[0] : "DEFAULT";
-    }
-
-
-    std::string star = params.star;
-    if (star.empty() || star == "DEFAULT") {
-        auto it = arrData->stars.find(rwyArr);
-        const std::vector<std::string>* list = nullptr;
-        if (it != arrData->stars.end()) list = &it->second;
-        else {
-            auto dit = arrData->stars.find("default");
-            if (dit != arrData->stars.end()) list = &dit->second;
-        }
-        star = (list && !list->empty()) ? (*list)[0] : "DEFAULT";
-    }
-
-    std::vector<ProcedureFix> sidSeq = buildSidSequence(depData, sid, rwyDep);
-    // Ensure the runway departure point (e.g. RW04R -> DE04R) is present when it
-    // exists as a terminal fix for the departure airport.
-    if (!sidSeq.empty() && rwyDep.size() > 2 && rwyDep.compare(0, 2, "RW") == 0) {
-        std::string rwyFixName = "DE" + rwyDep.substr(2);
-        bool present = false;
-        for (const auto& f : sidSeq) {
-            if (f.name == rwyFixName) { present = true; break; }
-        }
-        if (!present) {
-            bool exists = false;
-            {
-                std::lock_guard<std::recursive_mutex> lock(mutex_);
-                exists = terminalFixDb_.find(upperStr(params.dep) + "/" + rwyFixName) != terminalFixDb_.end();
-            }
-            if (exists) {
-                ProcedureFix rf;
-                rf.name = rwyFixName;
-                rf.section = "P";
-                sidSeq.insert(sidSeq.begin(), rf);
-            }
-        }
-    }
-    std::vector<ProcedureFix> starSeq = buildStarSequence(arrData, star, rwyArr);
     std::vector<ProcedureFix> appSeq;
-    if (!params.app.empty() && params.app != "DEFAULT") {
+    if (!params.app.empty() && params.app != "DEFAULT")
         appSeq = buildAppSequence(arrData, params.app, params.appTrans, rwyArr);
-    }
 
-    ProcedureFix sidExit;
-    bool haveSidExit = false;
-    if (!sidSeq.empty()) {
-        sidExit = sidSeq.back();
-        haveSidExit = true;
-    } else {
-        std::string name = detectSidTransition(params.dep, sid, depData);
-        if (!name.empty()) {
-            sidExit = {name, "", ""};
-            haveSidExit = true;
-        }
-    }
-    ProcedureFix starEntry;
-    bool haveStarEntry = false;
-    if (!starSeq.empty()) {
-        starEntry = starSeq.front();
-        haveStarEntry = true;
-    } else {
-        std::string name = detectStarTransition(params.arr, star, arrData);
-        if (!name.empty()) {
-            starEntry = {name, "", ""};
-            haveStarEntry = true;
-        }
-    }
+    double adepLat = depData->lat, adepLon = depData->lon;
+    double adesLat = arrData->lat, adesLon = arrData->lon;
+    if (std::abs(adepLat) < 0.01 && std::abs(adepLon) < 0.01) getCoord(params.dep, adepLat, adepLon);
+    if (std::abs(adesLat) < 0.01 && std::abs(adesLon) < 0.01) getCoord(params.arr, adesLat, adesLon);
 
-    double adepLat = depData->lat;
-    double adepLon = depData->lon;
-    if (std::abs(adepLat) < 0.01 && std::abs(adepLon) < 0.01) {
-        getCoord(params.dep, adepLat, adepLon);
-    }
-    double adesLat = arrData->lat;
-    double adesLon = arrData->lon;
-    if (std::abs(adesLat) < 0.01 && std::abs(adesLon) < 0.01) {
-        getCoord(params.arr, adesLat, adesLon);
-    }
+    struct Candidate {
+        std::string name, node;
+        std::vector<ProcedureFix> seq;
+        ProcedureFix endpoint;
+        double lat = 0, lon = 0, cost = 0;
+    };
+    // Walk arrivals backwards so that the last point visited is the STAR entry.
+    auto measure = [&](Candidate& c, const ProcedureFix& fix, const std::string& airport) {
+        if (fix.name.empty() || fix.name == airport) return true;
+        double lat = 0, lon = 0;
+        if (!getCoordForLeg(fix.name, fix.region, fix.section, airport, lat, lon)) return false;
+        c.cost += haversine(c.lat, c.lon, lat, lon);
+        c.lat = lat;
+        c.lon = lon;
+        return true;
+    };
+    Candidate approach;
+    approach.lat = adesLat;
+    approach.lon = adesLon;
+    for (auto it = appSeq.rbegin(); it != appSeq.rend(); ++it)
+        measure(approach, *it, params.arr);
 
-    std::string forcedSidNode;
-    if (sidSeq.empty()) {
-        std::string nearNode = findNearestGraphNode(adepLat, adepLon, 150.0);
-        if (!nearNode.empty()) {
-            sidExit = {nodeNameFromKey(nearNode), nodeRegionFromKey(nearNode), ""};
-            forcedSidNode = nearNode;
-            haveSidExit = true;
+    auto candidates = [&](bool departure) {
+        const auto* data = departure ? depData : arrData;
+        const auto& airport = departure ? params.dep : params.arr;
+        const auto& runway = departure ? rwyDep : rwyArr;
+        const auto& requested = departure ? params.sid : params.star;
+        const auto& lists = departure ? data->sids : data->stars;
+        const bool manual = !requested.empty() && requested != "DEFAULT";
+        auto choices = lists.find(runway);
+        if (choices == lists.end()) choices = lists.find("default");
+        std::vector<std::string> names;
+        if (manual) {
+            // Never keep just the common legs of a procedure on another runway.
+            if (runway == "default" || (choices != lists.end() &&
+                std::find(choices->second.begin(), choices->second.end(), requested) != choices->second.end()))
+                names.push_back(requested);
+        } else if (choices != lists.end()) names = choices->second;
+
+        std::vector<Candidate> options;
+        for (const auto& name : names) {
+            if (name == "DEFAULT") continue;
+            Candidate c = departure ? Candidate{} : approach;
+            c.name = name;
+            c.seq = departure ? buildSidSequence(data, name, runway)
+                              : buildStarSequence(data, name, runway);
+            if (c.seq.empty()) continue;
+            if (departure) {
+                c.lat = adepLat;
+                c.lon = adepLon;
+                if (runway.rfind("RW", 0) == 0) {
+                    const auto de = "DE" + runway.substr(2);
+                    std::lock_guard<std::recursive_mutex> lock(mutex_);
+                    if (terminalFixDb_.count(airport + "/" + de) &&
+                        std::none_of(c.seq.begin(), c.seq.end(), [&](const auto& f) { return f.name == de; }))
+                        c.seq.insert(c.seq.begin(), ProcedureFix{de, "", "P"});
+                }
+            }
+            c.endpoint = departure ? c.seq.back() : c.seq.front();
+            bool valid = true;
+            for (size_t i = 0; i < c.seq.size(); ++i) {
+                const auto& fix = c.seq[departure ? i : c.seq.size() - i - 1];
+                if (!measure(c, fix, airport)) { valid = false; break; }
+            }
+            if (!valid) continue;
+            c.node = resolveGraphNode(c.endpoint.name, c.lat, c.lon);
+            double lat = 0, lon = 0;
+            if (!c.node.empty() && (!getGraphNodeCoord(c.node, lat, lon) ||
+                haversine(lat, lon, c.lat, c.lon) > 1.0)) c.node.clear();
+            options.push_back(std::move(c));
         }
-    }
-    std::string forcedStarNode;
-    if (starSeq.empty()) {
-        std::string nearNode;
-        if (!appSeq.empty()) {
-            // Prefer the approach's first fix when it is part of the airway graph
-            double fx = 0.0, fy = 0.0;
-            getCoordForLeg(appSeq.front().name, appSeq.front().region,
-                           appSeq.front().section, params.arr, fx, fy);
-            nearNode = resolveGraphNode(appSeq.front().name, fx, fy);
+
+        // Never let an artificial nearest-node shortcut compete with a real
+        // procedure. A named manual procedure must not silently disappear.
+        if (options.empty() && !manual) {
+            Candidate c = departure ? Candidate{} : approach;
+            if (departure) { c.lat = adepLat; c.lon = adepLon; }
+            if (!departure && !appSeq.empty()) {
+                c.node = resolveGraphNode(appSeq.front().name, c.lat, c.lon);
+                double lat = 0, lon = 0;
+                if (!c.node.empty() && (!getGraphNodeCoord(c.node, lat, lon) ||
+                    haversine(lat, lon, c.lat, c.lon) > 1.0)) c.node.clear();
+            }
+            if (c.node.empty()) c.node = findNearestGraphNode(c.lat, c.lon, 150.0);
+            double lat = 0, lon = 0;
+            if (!c.node.empty() && getGraphNodeCoord(c.node, lat, lon)) {
+                c.cost += haversine(c.lat, c.lon, lat, lon);
+                c.lat = lat;
+                c.lon = lon;
+                c.endpoint = {nodeNameFromKey(c.node), nodeRegionFromKey(c.node), ""};
+                options.push_back(std::move(c));
+            }
         }
-        if (nearNode.empty()) {
-            nearNode = findNearestGraphNode(adesLat, adesLon, 150.0);
-        }
-        if (!nearNode.empty()) {
-            starEntry = {nodeNameFromKey(nearNode), nodeRegionFromKey(nearNode), ""};
-            forcedStarNode = nearNode;
-            haveStarEntry = true;
-        }
-    }
-    if (!haveSidExit || !haveStarEntry) {
-        errorOut = "Unsupported SID/STAR: " + params.dep + "/" + sid +
-                   " -> " + params.arr + "/" + star;
+        return options;
+    };
+
+    auto departures = candidates(true);
+    auto arrivals = candidates(false);
+    if (departures.empty() || arrivals.empty()) {
+        errorOut = "No usable procedure or airway connection for " +
+            (departures.empty() ? params.dep + "/" + params.sid : params.arr + "/" + params.star);
         return {};
     }
-    std::string sidEnd = sidExit.name;
-    std::string starStart = starEntry.name;
-
-    double sidExitLat = 0.0, sidExitLon = 0.0;
-    double starEntryLat = 0.0, starEntryLon = 0.0;
-    if (!forcedSidNode.empty()) {
-        getGraphNodeCoord(forcedSidNode, sidExitLat, sidExitLon);
+    TerminalCosts starts, ends;
+    std::unordered_map<std::string, const Candidate*> exits, entries;
+    auto index = [](const auto& options, auto& costs, auto& choices) {
+        for (const auto& c : options) {
+            if (c.node.empty()) continue;
+            auto it = costs.find(c.node);
+            if (it != costs.end() && it->second <= c.cost) continue;
+            costs[c.node] = c.cost;
+            choices[c.node] = &c;
+        }
+    };
+    index(departures, starts, exits);
+    index(arrivals, ends, entries);
+    RouteEdges pathEdges;
+    std::string fromNode, toNode;
+    const Candidate *out = nullptr, *in = nullptr;
+    int level = 0;
+    std::vector<Waypoint> via;
+    const bool explicitRoute = !params.via.empty();
+    const bool directFallback = !explicitRoute &&
+        !shortestConnection(starts, ends, params.routeType, pathEdges, fromNode, toNode, &level);
+    if (explicitRoute) {
+        if (!expandVia(params, adepLat, adepLon, via, errorOut)) return {};
+        // Match terminal fixes before considering a short direct connector.
+        auto match = [&](const auto& list, const Waypoint& w) {
+            const Candidate* best = nullptr;
+            double score = 1e18;
+            for (const auto& c : list) {
+                const double gap = haversine(c.lat,c.lon,w.lat,w.lon);
+                const double cost = c.cost + gap + (c.endpoint.name == w.name && gap < 1 ? 0 : 1e6);
+                if (cost < score) { best = &c; score = cost; }
+            }
+            return best;
+        };
+        out = match(departures, via.front());
+        in = match(arrivals, via.back());
+        // International tables describe only the mainland leg. Complete the
+        // foreign leg on the airway graph, never by a fabricated direct leg.
+        auto connect = [&](bool before) {
+            const auto& w = before ? via.front() : via.back();
+            const auto node = resolveGraphNode(w.name, w.lat, w.lon);
+            const TerminalCosts terminal{{node,0}};
+            RouteEdges link;
+            if (node.empty() || !shortestConnection(before ? starts : terminal, before ? terminal : ends,
+                    params.routeType, link, fromNode, toNode)) {
+                errorOut = "No airway connection at " + w.name;
+                return false;
+            }
+            if (before) out = exits.at(fromNode);
+            else in = entries.at(toNode);
+            std::vector<Waypoint> leg;
+            for (const auto& edge : link) {
+                const auto& key = std::get<1>(edge);
+                double lat = 0, lon = 0;
+                if (!getGraphNodeCoord(key, lat, lon)) return false;
+                leg.push_back({getWaypointTypeFromNodeKey(key),nodeNameFromKey(key),
+                               std::get<2>(edge),lat,lon,"ENR",{}});
+            }
+            if (before && !leg.empty()) {
+                via.front().airway = leg.back().airway;
+                via.insert(via.begin(),leg.begin(),leg.end()-1);
+            } else if (!before) via.insert(via.end(),leg.begin(),leg.end());
+            return true;
+        };
+        // Do not promote a published route with a missing terminal link.
+        // If procedures do not end on the published fixes, resolve those
+        // connectors on directed airways as well.
+        if (!params.join.empty()) {
+            const bool before = params.join == "before" || params.join == "both" ||
+                out->endpoint.name != via.front().name ||
+                haversine(out->lat,out->lon,via.front().lat,via.front().lon) > 1;
+            const bool after = params.join == "after" || params.join == "both" ||
+                in->endpoint.name != via.back().name ||
+                haversine(in->lat,in->lon,via.back().lat,via.back().lon) > 1;
+            if ((before && !connect(true)) || (after && !connect(false))) return {};
+        }
+    } else if (!directFallback) {
+        out = exits.at(fromNode);
+        in = entries.at(toNode);
     } else {
-        getCoordForLeg(sidExit.name, sidExit.region, sidExit.section, params.dep,
-                       sidExitLat, sidExitLon);
+        // DCT is a last resort, after all pairs failed on the full graph.
+        double best = 1e18;
+        for (const auto& a : departures) for (const auto& b : arrivals) {
+            const double d = a.cost + haversine(a.lat, a.lon, b.lat, b.lon) + b.cost;
+            if (d < best) { best = d; out = &a; in = &b; }
+        }
     }
-    if (!forcedStarNode.empty()) {
-        getGraphNodeCoord(forcedStarNode, starEntryLat, starEntryLon);
-    } else {
-        getCoordForLeg(starEntry.name, starEntry.region, starEntry.section, params.arr,
-                       starEntryLat, starEntryLon);
-    }
+    if (!out || !in) { errorOut = "No valid route"; return {}; }
+    auto assemble = [&](const Candidate* departure, const Candidate* arrival, const RouteEdges& edges) {
+        std::vector<Waypoint> waypoints;
+        const auto& sid = departure->name;
+        const auto& star = arrival->name;
+        const auto& sidSeq = departure->seq;
+        const auto& starSeq = arrival->seq;
+        const auto& sidExit = departure->endpoint;
+        const auto& starEntry = arrival->endpoint;
+        const auto& sidEnd = sidExit.name;
+        const auto& starStart = starEntry.name;
+        const double sidExitLat = departure->lat, sidExitLon = departure->lon;
+        const double starEntryLat = arrival->lat, starEntryLon = arrival->lon;
 
-    std::string sidNode = !forcedSidNode.empty()
-                              ? forcedSidNode
-                              : resolveGraphNode(sidExit.name, sidExitLat, sidExitLon);
-    std::string starNode = !forcedStarNode.empty()
-                               ? forcedStarNode
-                               : resolveGraphNode(starEntry.name, starEntryLat, starEntryLon);
+        auto makeWp = [](const std::string& type, const std::string& name,
+                         const std::string& airway, double lat, double lon,
+                         const std::string& section, FixLimits limits = {}) {
+            Waypoint w;
+            w.limits = limits;
+            w.type = type;
+            w.name = name;
+            w.airway = airway;
+            w.lat = lat;
+            w.lon = lon;
+            w.section = section;
+            return w;
+        };
+        auto pushWp = [&](const Waypoint& wp) {
+            if (!wp.name.empty() && !waypoints.empty()) {
+                const Waypoint& back = waypoints.back();
+                if (back.name == wp.name && back.section == wp.section &&
+                    std::abs(back.lat - wp.lat) < 1e-4 && std::abs(back.lon - wp.lon) < 1e-4) {
+                    return;
+                }
+            }
+            waypoints.push_back(wp);
+        };
 
-    std::vector<std::tuple<std::string, std::string, std::string>> pathEdges;
-    bool found = false;
-    bool directFallback = false;
+        pushWp(makeWp("1", params.dep, "ADEP", adepLat, adepLon, "DEP"));
 
-    bool samePoint = (!sidNode.empty() && !starNode.empty() && sidNode == starNode) ||
-                     (sidNode.empty() && starNode.empty() && sidEnd == starStart &&
-                      std::abs(sidExitLat - starEntryLat) < 0.01 &&
-                      std::abs(sidExitLon - starEntryLon) < 0.01);
-    if (samePoint) {
-        found = true;
-    } else {
-        if (!sidNode.empty() && !starNode.empty()) {
-            found = findRouteInternal(sidNode, starNode, pathEdges, params.routeType);
-            if (!found) {
-                pathEdges.clear();
-                found = findRouteInternal(starNode, sidNode, pathEdges, params.routeType);
-                if (found) {
-                    std::vector<std::tuple<std::string, std::string, std::string>> reversed;
-                    for (auto it = pathEdges.rbegin(); it != pathEdges.rend(); ++it) {
-                        reversed.push_back({std::get<1>(*it), std::get<0>(*it), std::get<2>(*it)});
+        // SID internal fixes (everything before the exit fix)
+        for (size_t i = 0; i + 1 < sidSeq.size(); ++i) {
+            const ProcedureFix& fix = sidSeq[i];
+            if (fix.name.empty() || fix.name == params.dep) continue;
+            double lat = 0.0, lon = 0.0;
+            getCoordForLeg(fix.name, fix.region, fix.section, params.dep, lat, lon);
+            pushWp(makeWp(getWaypointTypeForLeg(fix.name, fix.region, fix.section),
+                          fix.name, sid, lat, lon, "SID", fix.limits));
+        }
+
+        // SID exit fix: first enroute waypoint, direct (DRCT) onto the airway
+        pushWp(makeWp(getWaypointTypeForLeg(sidExit.name, sidExit.region, sidExit.section),
+                      sidEnd, "DRCT", sidExitLat, sidExitLon, "ENR", sidExit.limits));
+
+        if (explicitRoute) {
+            for (const auto& w : via) pushWp(w);
+        } else if (!directFallback) {
+            for (const auto& [from, to, awy] : edges) {
+                (void)from;
+                std::string name = nodeNameFromKey(to);
+                double lat = 0.0, lon = 0.0;
+                {
+                    std::lock_guard<std::recursive_mutex> lock(mutex_);
+                    auto cit = graphNodeCoords_.find(to);
+                    if (cit != graphNodeCoords_.end()) {
+                        lat = cit->second.first;
+                        lon = cit->second.second;
                     }
-                    pathEdges = reversed;
+                }
+                pushWp(makeWp(getWaypointTypeFromNodeKey(to), name, awy, lat, lon, "ENR"));
+            }
+        } else if (!(sidEnd == starStart &&
+                     std::abs(sidExitLat - starEntryLat) < 0.01 &&
+                     std::abs(sidExitLon - starEntryLon) < 0.01)) {
+            pushWp(makeWp(getWaypointTypeForLeg(starEntry.name, starEntry.region, starEntry.section),
+                          starStart, "DRCT", starEntryLat, starEntryLon, "ENR"));
+        }
+
+        // STAR entry point must be present as the last enroute waypoint
+        if (!starStart.empty()) {
+            bool hasLast = !waypoints.empty() &&
+                           waypoints.back().name == starStart &&
+                           std::abs(waypoints.back().lat - starEntryLat) < 1e-4 &&
+                           std::abs(waypoints.back().lon - starEntryLon) < 1e-4;
+            if (!hasLast) {
+                pushWp(makeWp(getWaypointTypeForLeg(starEntry.name, starEntry.region, starEntry.section),
+                              starStart, "DRCT", starEntryLat, starEntryLon, "ENR"));
+            }
+        }
+
+        if (!waypoints.empty() && waypoints.back().name == starStart) mergeLimits(waypoints.back().limits, starEntry.limits);
+
+        // STAR fixes after the entry fix
+        for (size_t i = 1; i < starSeq.size(); ++i) {
+            const ProcedureFix& fix = starSeq[i];
+            if (fix.name.empty() || fix.name == params.arr) continue;
+            double lat = 0.0, lon = 0.0;
+            getCoordForLeg(fix.name, fix.region, fix.section, params.arr, lat, lon);
+            const std::string airway = (star.empty() || star == "DEFAULT") ? "STAR" : star;
+            pushWp(makeWp(getWaypointTypeForLeg(fix.name, fix.region, fix.section),
+                          fix.name, airway, lat, lon, "STAR", fix.limits));
+        }
+
+        // Approach fixes (transition + final approach)
+        if (!appSeq.empty()) {
+            const std::string airway = params.app.empty() ? "APP" : params.app;
+            for (const auto& fix : appSeq) {
+                if (fix.name.empty() || fix.name == params.arr) continue;
+                double lat = 0.0, lon = 0.0;
+                getCoordForLeg(fix.name, fix.region, fix.section, params.arr, lat, lon);
+                if (!waypoints.empty() && waypoints.back().name == fix.name &&
+                    std::abs(waypoints.back().lat - lat) < 1e-4 &&
+                    std::abs(waypoints.back().lon - lon) < 1e-4) {
+                    mergeLimits(waypoints.back().limits, fix.limits);
+                    continue;
+                }
+                pushWp(makeWp(getWaypointTypeForLeg(fix.name, fix.region, fix.section),
+                              fix.name, airway, lat, lon, "APP", fix.limits));
+            }
+        }
+
+        pushWp(makeWp("1", params.arr, "ADES", adesLat, adesLon, "ARR"));
+        return waypoints;
+    };
+    if (selected) *selected = {out->name, in->name};
+    auto primary = assemble(out, in, pathEdges);
+    if (explicitRoute || !alternatives || directFallback || primary.size() < 2) return primary;
+
+    // Keep the original single-route result for clients without usable winds.
+    // Compare physical tracks, collapsing duplicate coordinates and parallel
+    // airway labels before testing how much of a route actually differs.
+    using Point = std::pair<int, int>;
+    using Track = std::vector<Point>;
+    using Segment = std::pair<Point, Point>;
+    using Segments = std::set<Segment>;
+    auto point = [](const Waypoint& w) -> Point {
+        return {std::lround(w.lat * 10000), std::lround(w.lon * 10000)};
+    };
+    auto geometry = [&](const std::vector<Waypoint>& wps) {
+        Track track;
+        for (const auto& w : wps) {
+            const auto p = point(w);
+            if (track.empty() || p != track.back()) track.push_back(p);
+        }
+        return track;
+    };
+    auto segments = [](const Track& track) {
+        Segments result;
+        for (size_t i = 1; i < track.size(); ++i) result.emplace(track[i-1], track[i]);
+        return result;
+    };
+    auto legNm = [&](const Waypoint& a, const Waypoint& b) {
+        return haversine(a.lat, a.lon, b.lat, b.lon);
+    };
+    double shortest = 0;
+    for (size_t i = 1; i < primary.size(); ++i) shortest += legNm(primary[i-1], primary[i]);
+    const double limit = shortest * 1.15;
+    std::set<Track> seen{geometry(primary)};
+    std::vector<Segments> distinct{segments(*seen.begin())};
+    std::vector<RouteOption> similar;
+
+    std::lock_guard<std::recursive_mutex> guard(mutex_);
+    LooplessRoutes graph(graphNodeCoords_.size());
+    std::unordered_map<std::string, int> ids;
+    ids.reserve(graphNodeCoords_.size());
+    std::vector<const std::string*> keys{nullptr, nullptr};
+    for (const auto& [key, coord] : graphNodeCoords_) {
+        ids.emplace(key, static_cast<int>(keys.size()));
+        keys.push_back(&key);
+    }
+    for (size_t i = 0; i < departures.size(); ++i) {
+        const auto& c = departures[i];
+        if (ids.count(c.node)) graph.add(graph.source, ids.at(c.node), c.cost, static_cast<int>(i));
+    }
+    for (size_t i = 0; i < arrivals.size(); ++i) {
+        const auto& c = arrivals[i];
+        if (ids.count(c.node)) graph.add(ids.at(c.node), graph.sink, c.cost, static_cast<int>(i));
+    }
+    std::vector<const std::string*> airways;
+    std::vector<int> lastFrom(keys.size(), -1);
+    for (const auto& [node, edges] : airwayGraph_) {
+        const int u = ids.at(node);
+        for (const auto& e : edges) {
+            if (level && e.level != level) continue;
+            const int v = ids.at(e.toFix);
+            if (u == v || lastFrom[v] == u) continue;
+            lastFrom[v] = u;
+            graph.add(u, v, e.distanceNm, static_cast<int>(airways.size()));
+            airways.push_back(&e.airway);
+        }
+    }
+
+    constexpr int initial = 10, maximum = 30;
+    constexpr size_t target = 5;
+    graph.enumerate(limit, maximum, [&](const LooplessRoutes::Path& path, int rank) {
+        const auto& dep = departures[graph.arc(path.front()).tag];
+        const auto& arr = arrivals[graph.arc(path.back()).tag];
+        RouteEdges edges;
+        for (size_t i = 1; i + 1 < path.size(); ++i) {
+            const auto& a = graph.arc(path[i]);
+            edges.emplace_back(*keys[a.from], *keys[a.to], *airways[a.tag]);
+        }
+        auto wps = assemble(&dep, &arr, edges);
+        auto track = geometry(wps);
+        if (seen.insert(track).second) {
+            double nm = 0;
+            std::vector<double> novel(distinct.size());
+            for (size_t i = 1; i < wps.size(); ++i) {
+                const double length = legNm(wps[i-1], wps[i]);
+                nm += length;
+                const Segment leg{point(wps[i-1]), point(wps[i])};
+                for (size_t j = 0; j < distinct.size(); ++j)
+                    if (!distinct[j].count(leg)) novel[j] += length;
+            }
+            if (nm <= limit + 1e-6) {
+                RouteOption candidate{{dep.name, arr.name}, std::move(wps)};
+                if (*std::min_element(novel.begin(), novel.end()) >= 0.05 * nm) {
+                    distinct.push_back(segments(track));
+                    alternatives->push_back(std::move(candidate));
+                } else {
+                    similar.push_back(std::move(candidate));
                 }
             }
         }
-        if (!found) {
-            bool c1 = std::abs(sidExitLat) > 0.01 || std::abs(sidExitLon) > 0.01;
-            bool c2 = std::abs(starEntryLat) > 0.01 || std::abs(starEntryLon) > 0.01;
-            if (c1 && c2) {
-                found = true;
-                directFallback = true;
+        return distinct.size() < initial && (rank < initial || distinct.size() < target);
+    });
+    for (auto& candidate : similar) {
+        if (alternatives->size() >= initial - 1) break;
+        alternatives->push_back(std::move(candidate));
+    }
+    return primary;
+}
+
+bool NavDataService::buildAlternateRoute(const AlternateRouteParams& params,
+                                         AlternateRouteResult& result, std::string& errorOut) {
+    result = AlternateRouteResult{};
+    std::string from = upperStr(trimStr(params.from));
+    std::string alt = upperStr(trimStr(params.alternate));
+    if (from.empty() || alt.empty() || from == alt) {
+        errorOut = "Invalid alternate airports";
+        return false;
+    }
+    result.from = from;
+    result.alternate = alt;
+    std::lock_guard<std::recursive_mutex> lock(mutex_);
+
+    std::string cifpDir = customDataPath() + "/CIFP";
+    if (!getAirportInfo(from)) loadSingleAirport(from, cifpDir);
+    if (!getAirportInfo(alt)) loadSingleAirport(alt, cifpDir);
+    CifpAirportData* fromData = getAirportInfo(from);
+    CifpAirportData* altData = getAirportInfo(alt);
+    if (!fromData || !altData) {
+        errorOut = "Airport CIFP data unavailable";
+        return false;
+    }
+
+    auto fixCoord = [&](const ProcedureFix& f, const std::string& icao, double& lat, double& lon) -> bool {
+        if (trimStr(f.name).empty()) return false;
+        if (getCoordForLeg(f.name, f.region, f.section, icao, lat, lon)) return true;
+        if (getCoordForLeg(f.name, "", "", icao, lat, lon)) return true;
+        return getCoord(f.name, lat, lon);
+    };
+    auto legCoord = [&](const ProcedureLeg& leg, const std::string& icao, double& lat, double& lon) -> bool {
+        std::string name = trimStr(leg.fix);
+        if (name.empty()) return false;
+        if (getCoordForLeg(name, leg.fixRegion, leg.fixSection, icao, lat, lon)) return true;
+        return getCoord(name, lat, lon);
+    };
+
+    const std::string missedRwy = cleanRwy(params.runway);
+    const std::string selectedApp = upperStr(trimStr(params.approach));
+    std::string missedRunwayFix;
+    std::string chosenMissedApp;
+    std::vector<ProcedureLeg> missedLegs;
+    ProcedureLeg mapLeg;
+
+    auto tryMissedApproach = [&](const std::string& appName) -> bool {
+        if (appName.empty() || appName == "DEFAULT") return false;
+        auto it = fromData->appLegs.find(upperStr(trimStr(appName)));
+        if (it == fromData->appLegs.end()) return false;
+        std::unordered_map<std::string, std::vector<ProcedureLeg>> groups;
+        std::vector<std::string> order;
+        for (const auto& leg : it->second) {
+            std::string t = legTransitionUpper(leg);
+            if (t.empty() || t == "ALL") {
+                std::string rt = upperStr(trimStr(leg.routeType));
+                if (groups.find(rt) == groups.end()) order.push_back(rt);
+                groups[rt].push_back(leg);
             }
+        }
+        std::vector<ProcedureLeg>* best = nullptr;
+        int bestScore = -1;
+        for (const auto& rt : order) {
+            auto& g = groups[rt];
+            sortLegsBySeq(g);
+            int score = (rt == "A") ? -10 : 0;
+            for (const auto& leg : g) {
+                std::string f = upperStr(trimStr(leg.fix));
+                if (missedRwy != "default" && f == missedRwy) { score += 100; break; }
+                if (isRunwayFixName(f)) { score += 80; break; }
+                if (isApproachEndName(f)) { score += 40; break; }
+            }
+            if (!g.empty()) score += 1;
+            if (score > bestScore) { bestScore = score; best = &g; }
+        }
+        if (!best || best->empty()) return false;
+        int endIdx = -1;
+        ProcedureLeg endLeg;
+        for (int i = 0; i < (int)best->size(); ++i) {
+            const std::string f = upperStr(trimStr((*best)[i].fix));
+            if ((missedRwy != "default" && f == missedRwy) || isApproachEndName(f)) {
+                endIdx = i;
+                endLeg = (*best)[i];
+                break;
+            }
+        }
+        if (endIdx < 0) return false;
+        const std::string rwyFix = upperStr(trimStr(endLeg.fix));
+        if (missedRwy != "default" && rwyFix != missedRwy && !runwayTransitionMatches(rwyFix, missedRwy)) {
+            return false;
+        }
+        std::vector<ProcedureLeg> ml;
+        for (int i = endIdx + 1; i < (int)best->size(); ++i) {
+            if (!trimStr((*best)[i].fix).empty()) ml.push_back((*best)[i]);
+        }
+        if (ml.empty()) return false;
+        mapLeg = endLeg;
+        missedRunwayFix = rwyFix;
+        missedLegs = ml;
+        return true;
+    };
+
+    if (tryMissedApproach(selectedApp)) chosenMissedApp = selectedApp;
+    if (chosenMissedApp.empty()) {
+        std::vector<std::string> candidates;
+        auto addCandidates = [&](const std::vector<std::string>& list) {
+            for (const auto& a : list) {
+                if (a.empty() || a == "DEFAULT") continue;
+                if (std::find(candidates.begin(), candidates.end(), a) == candidates.end()) candidates.push_back(a);
+            }
+        };
+        if (missedRwy != "default") {
+            auto it = fromData->approaches.find(missedRwy);
+            if (it != fromData->approaches.end()) addCandidates(it->second);
+            for (const auto& [rkey, list] : fromData->approaches) {
+                if (runwayTransitionMatches(rkey, missedRwy)) addCandidates(list);
+            }
+        }
+        for (const auto& [rkey, list] : fromData->approaches) addCandidates(list);
+        std::stable_sort(candidates.begin(), candidates.end(),
+            [](const std::string& a, const std::string& b) {
+                bool ai = !a.empty() && a[0] == 'I';
+                bool bi = !b.empty() && b[0] == 'I';
+                if (ai != bi) return ai > bi;
+                return a < b;
+            });
+        for (const auto& cand : candidates) {
+            if (tryMissedApproach(cand)) { chosenMissedApp = cand; break; }
         }
     }
 
-    if (!found) {
-        errorOut = "No route between " + sidEnd + " and " + starStart;
-        return {};
-    }
-
-    auto makeWp = [](const std::string& type, const std::string& name,
-                     const std::string& airway, double lat, double lon,
-                     const std::string& section) {
+    std::vector<Waypoint> altWps;
+    auto addWp = [&](const std::string& type, const std::string& name, const std::string& airway,
+                     double lat, double lon, const std::string& section, FixLimits limits = {}) {
+        if (!std::isfinite(lat) || !std::isfinite(lon)) return;
+        if (std::abs(lat) < 0.0001 && std::abs(lon) < 0.0001) return;
+        if (!altWps.empty()) {
+            auto& b = altWps.back();
+            if (b.name == name && std::abs(b.lat - lat) < 1e-4 && std::abs(b.lon - lon) < 1e-4) {
+                mergeLimits(b.limits, limits);
+                return;
+            }
+        }
         Waypoint w;
         w.type = type;
         w.name = name;
@@ -1588,99 +2121,261 @@ std::vector<Waypoint> NavDataService::buildFullRoute(const RouteParams& params, 
         w.lat = lat;
         w.lon = lon;
         w.section = section;
-        return w;
+        w.limits = limits;
+        altWps.push_back(w);
     };
-    auto pushWp = [&](const Waypoint& wp) {
-        if (!wp.name.empty() && !waypoints.empty()) {
-            const Waypoint& back = waypoints.back();
-            if (back.name == wp.name && back.section == wp.section &&
-                std::abs(back.lat - wp.lat) < 1e-4 && std::abs(back.lon - wp.lon) < 1e-4) {
-                return;
+
+    double runwayLat = fromData->lat, runwayLon = fromData->lon;
+    if (!missedRunwayFix.empty()) {
+        double lat = 0.0, lon = 0.0;
+        bool ok = legCoord(mapLeg, from, lat, lon);
+        if (!ok) {
+            auto rcit = fromData->runwayCoords.find(missedRunwayFix);
+            if (rcit != fromData->runwayCoords.end()) {
+                lat = rcit->second.first;
+                lon = rcit->second.second;
+                ok = true;
             }
         }
-        waypoints.push_back(wp);
-    };
-
-    pushWp(makeWp("1", params.dep, "ADEP", adepLat, adepLon, "DEP"));
-
-    // SID internal fixes (everything before the exit fix)
-    for (size_t i = 0; i + 1 < sidSeq.size(); ++i) {
-        const ProcedureFix& fix = sidSeq[i];
-        if (fix.name.empty() || fix.name == params.dep) continue;
-        double lat = 0.0, lon = 0.0;
-        getCoordForLeg(fix.name, fix.region, fix.section, params.dep, lat, lon);
-        pushWp(makeWp(getWaypointTypeForLeg(fix.name, fix.region, fix.section),
-                      fix.name, sid, lat, lon, "SID"));
+        if (ok) { runwayLat = lat; runwayLon = lon; }
+        addWp("11", missedRunwayFix, "MISSED", runwayLat, runwayLon, "MISSED");
+    } else {
+        addWp("1", from, "MISSED", runwayLat, runwayLon, "MISSED");
     }
 
-    // SID exit fix: first enroute waypoint, direct (DRCT) onto the airway
-    pushWp(makeWp(getWaypointTypeForLeg(sidExit.name, sidExit.region, sidExit.section),
-                  sidEnd, "DRCT", sidExitLat, sidExitLon, "ENR"));
+    std::string holdName = missedRunwayFix.empty() ? from : missedRunwayFix;
+    double holdLat = runwayLat, holdLon = runwayLon;
+    for (const auto& leg : missedLegs) {
+        std::string fname = upperStr(trimStr(leg.fix));
+        if (fname.empty()) continue;
+        double lat = 0.0, lon = 0.0;
+        if (!legCoord(leg, from, lat, lon)) continue;
+        addWp(getWaypointTypeForLeg(fname, leg.fixRegion, leg.fixSection), fname,
+              chosenMissedApp.empty() ? "MISSED" : chosenMissedApp, lat, lon, "MISSED", leg.limits);
+        holdName = fname;
+        holdLat = lat;
+        holdLon = lon;
+    }
 
-    if (!directFallback) {
-        for (const auto& [from, to, awy] : pathEdges) {
-            (void)from;
-            std::string name = nodeNameFromKey(to);
-            double lat = 0.0, lon = 0.0;
-            {
-                std::lock_guard<std::recursive_mutex> lock(mutex_);
-                auto cit = graphNodeCoords_.find(to);
-                if (cit != graphNodeCoords_.end()) {
-                    lat = cit->second.first;
-                    lon = cit->second.second;
+    double missedDist = 0.0;
+    for (size_t i = 1; i < altWps.size(); ++i) {
+        missedDist += haversine(altWps[i - 1].lat, altWps[i - 1].lon, altWps[i].lat, altWps[i].lon);
+    }
+
+    std::string holdNode = resolveGraphNode(holdName, holdLat, holdLon);
+    if (holdNode.empty()) holdNode = findNearestGraphNode(holdLat, holdLon, 80.0);
+
+    struct AltCandidate {
+        std::string app;
+        std::string rwy;
+        std::string star;
+        size_t starCount = 0;
+        std::vector<ProcedureFix> seq;
+        std::vector<std::tuple<std::string, std::string, std::string>> pathEdges;
+        bool connected = false;
+        double pathDist = 0.0;
+        double approachDist = 0.0;
+        double directDist = 0.0;
+        double totalDist = 1e18;
+        double directTotal = 1e18;
+    };
+    std::vector<AltCandidate> candidates;
+    std::unordered_map<std::string, std::pair<bool, std::vector<std::tuple<std::string, std::string, std::string>>>> routeCache;
+    std::unordered_set<std::string> seenApps;
+
+    auto deriveRwy = [](const std::string& appName) -> std::string {
+        std::smatch m;
+        if (std::regex_search(appName, m, std::regex("^[A-Z](\\d+[LCR]?)"))) {
+            return "RW" + m[1].str();
+        }
+        return "default";
+    };
+
+    std::unordered_set<std::string> allowed;
+    for (const auto& r : params.allowedRunways) allowed.insert(cleanRwy(r));
+    TerminalCosts terminalCosts;
+    std::unordered_map<std::string, size_t> terminalIndex;
+    for (const auto& [rkey, list] : altData->approaches) {
+        for (const auto& appName : list) {
+            if (appName.empty() || appName == "DEFAULT") continue;
+            if (!seenApps.insert(upperStr(appName)).second) continue;
+            std::string altRwy = (rkey != "default" && rkey.compare(0, 2, "RW") == 0) ? rkey : deriveRwy(appName);
+            if (!allowed.empty() && !allowed.count(altRwy)) continue;
+            const auto app = buildAppSequence(altData, appName, "", altRwy);
+            if (app.empty()) continue;
+            // Only join a STAR when it reaches the actual approach entry.
+            // Direct-to-approach remains available if no usable STAR connects.
+            auto consider = [&](std::vector<ProcedureFix> seq, const std::string& star) {
+                double entryLat = 0.0, entryLon = 0.0;
+                if (!fixCoord(seq.front(), alt, entryLat, entryLon)) return;
+                double approachDist = 0.0;
+                double prevLat = entryLat, prevLon = entryLon;
+                for (size_t i = 1; i < seq.size(); ++i) {
+                    double lat = 0.0, lon = 0.0;
+                    if (!fixCoord(seq[i], alt, lat, lon)) continue;
+                    approachDist += haversine(prevLat, prevLon, lat, lon);
+                    prevLat = lat;
+                    prevLon = lon;
+                }
+                AltCandidate cand;
+                cand.app = appName;
+                cand.rwy = altRwy;
+                cand.star = star;
+                cand.starCount = seq.size() - app.size();
+                cand.seq = std::move(seq);
+                cand.approachDist = approachDist;
+                std::string entryNode = resolveGraphNode(cand.seq.front().name, entryLat, entryLon);
+                if (entryNode.empty()) entryNode = findNearestGraphNode(entryLat, entryLon, 40.0);
+                cand.directDist = haversine(holdLat, holdLon, entryLat, entryLon);
+                cand.directTotal = missedDist + cand.directDist + approachDist;
+                if (!allowed.empty()) {
+                    // All eligible STAR/approach entries share the same missed approach.
+                    // Keep the shortest continuation per entry for one graph search.
+                    double lat, lon;
+                    if (!entryNode.empty() && getGraphNodeCoord(entryNode, lat, lon)) {
+                        double cost = approachDist + haversine(lat, lon, entryLat, entryLon);
+                        auto old = terminalCosts.find(entryNode);
+                        if (old == terminalCosts.end() || cost < old->second) {
+                            terminalCosts[entryNode] = cost;
+                            terminalIndex[entryNode] = candidates.size();
+                        }
+                    }
+                    candidates.push_back(std::move(cand));
+                    return;
+                }
+                bool havePath = false;
+                std::vector<std::tuple<std::string, std::string, std::string>> pathEdges;
+                if (!holdNode.empty() && !entryNode.empty()) {
+                    if (holdNode == entryNode) {
+                        havePath = true;
+                    } else {
+                        std::string key = holdNode + "|" + entryNode;
+                        auto cit = routeCache.find(key);
+                        if (cit != routeCache.end()) {
+                            havePath = cit->second.first;
+                            pathEdges = cit->second.second;
+                        } else {
+                            havePath = findRouteInternal(holdNode, entryNode, pathEdges, params.routeType);
+                            routeCache[key] = {havePath, pathEdges};
+                        }
+                    }
+                }
+                cand.connected = havePath;
+                cand.pathEdges = pathEdges;
+                if (havePath) {
+                    double pathDist = 0.0;
+                    double prevNodeLat = holdLat, prevNodeLon = holdLon;
+                    double hnLat = 0.0, hnLon = 0.0;
+                    if (!holdNode.empty() && getGraphNodeCoord(holdNode, hnLat, hnLon)) {
+                        prevNodeLat = hnLat;
+                        prevNodeLon = hnLon;
+                    }
+                    for (const auto& edge : pathEdges) {
+                        double lat = 0.0, lon = 0.0;
+                        if (!getGraphNodeCoord(std::get<1>(edge), lat, lon)) continue;
+                        pathDist += haversine(prevNodeLat, prevNodeLon, lat, lon);
+                        prevNodeLat = lat;
+                        prevNodeLon = lon;
+                    }
+                    cand.pathDist = pathDist;
+                    cand.totalDist = missedDist + pathDist + approachDist;
+                }
+                candidates.push_back(std::move(cand));
+            };
+            if (!allowed.empty()) {
+                auto stars = altData->stars.find(altRwy);
+                if (stars == altData->stars.end()) stars = altData->stars.find("default");
+                if (stars != altData->stars.end()) for (const auto& name : stars->second) {
+                    if (name == "DEFAULT") continue;
+                    auto seq = buildStarSequence(altData, name, altRwy);
+                    auto join = std::find_if(seq.begin(), seq.end(), [&](const auto& fix) {
+                        return fix.name == app.front().name;
+                    });
+                    if (join == seq.end() || join == seq.begin()) continue;
+                    seq.erase(join, seq.end());
+                    seq.insert(seq.end(), app.begin(), app.end());
+                    consider(std::move(seq), name);
                 }
             }
-            pushWp(makeWp(getWaypointTypeFromNodeKey(to), name, awy, lat, lon, "ENR"));
-        }
-    } else if (!(sidEnd == starStart &&
-                 std::abs(sidExitLat - starEntryLat) < 0.01 &&
-                 std::abs(sidExitLon - starEntryLon) < 0.01)) {
-        pushWp(makeWp(getWaypointTypeForLeg(starEntry.name, starEntry.region, starEntry.section),
-                      starStart, "DRCT", starEntryLat, starEntryLon, "ENR"));
-    }
-
-    // STAR entry point must be present as the last enroute waypoint
-    if (!starStart.empty()) {
-        bool hasLast = !waypoints.empty() &&
-                       waypoints.back().name == starStart &&
-                       std::abs(waypoints.back().lat - starEntryLat) < 1e-4 &&
-                       std::abs(waypoints.back().lon - starEntryLon) < 1e-4;
-        if (!hasLast) {
-            pushWp(makeWp(getWaypointTypeForLeg(starEntry.name, starEntry.region, starEntry.section),
-                          starStart, "DRCT", starEntryLat, starEntryLon, "ENR"));
+            consider(app, "");
         }
     }
 
-    // STAR fixes after the entry fix
-    for (size_t i = 1; i < starSeq.size(); ++i) {
-        const ProcedureFix& fix = starSeq[i];
-        if (fix.name.empty() || fix.name == params.arr) continue;
-        double lat = 0.0, lon = 0.0;
-        getCoordForLeg(fix.name, fix.region, fix.section, params.arr, lat, lon);
-        const std::string airway = (star.empty() || star == "DEFAULT") ? "STAR" : star;
-        pushWp(makeWp(getWaypointTypeForLeg(fix.name, fix.region, fix.section),
-                      fix.name, airway, lat, lon, "STAR"));
-    }
-
-    // Approach fixes (transition + final approach)
-    if (!appSeq.empty()) {
-        const std::string airway = params.app.empty() ? "APP" : params.app;
-        for (const auto& fix : appSeq) {
-            if (fix.name.empty() || fix.name == params.arr) continue;
-            double lat = 0.0, lon = 0.0;
-            getCoordForLeg(fix.name, fix.region, fix.section, params.arr, lat, lon);
-            if (!waypoints.empty() && waypoints.back().name == fix.name &&
-                std::abs(waypoints.back().lat - lat) < 1e-4 &&
-                std::abs(waypoints.back().lon - lon) < 1e-4) {
-                continue;
+    auto pickBest = [&](bool requireConnected) -> AltCandidate* {
+        AltCandidate* best = nullptr;
+        double bestDist = 1e18;
+        for (auto& c : candidates) {
+            if (requireConnected && !c.connected) continue;
+            double d = requireConnected ? c.totalDist : c.directTotal;
+            if (d < bestDist) {
+                bestDist = d;
+                best = &c;
             }
-            pushWp(makeWp(getWaypointTypeForLeg(fix.name, fix.region, fix.section),
-                          fix.name, airway, lat, lon, "APP"));
+        }
+        return best;
+    };
+    AltCandidate* chosen = nullptr;
+    if (allowed.empty()) {
+        chosen = pickBest(true);
+    } else if (!holdNode.empty() && !terminalCosts.empty()) {
+        RouteEdges edges;
+        std::string start, end;
+        if (shortestConnection({{holdNode, 0.0}}, terminalCosts, params.routeType, edges, start, end)) {
+            chosen = &candidates[terminalIndex.at(end)];
+            chosen->pathEdges = std::move(edges);
+            chosen->connected = true;
+            double lat, lon;
+            if (getGraphNodeCoord(start, lat, lon) && haversine(holdLat, holdLon, lat, lon) > 0.1)
+                addWp(getWaypointTypeFromNodeKey(start), nodeNameFromKey(start), "DCT", lat, lon, "ALTN");
         }
     }
+    if (!chosen) chosen = pickBest(false);
+    if (!chosen && !allowed.empty()) {
+        errorOut = "No approach for eligible alternate runways";
+        return false;
+    }
 
-    pushWp(makeWp("1", params.arr, "ADES", adesLat, adesLon, "ARR"));
-    return waypoints;
+    if (chosen) {
+        if (chosen->connected) {
+            for (const auto& edge : chosen->pathEdges) {
+                double lat = 0.0, lon = 0.0;
+                if (!getGraphNodeCoord(std::get<1>(edge), lat, lon)) continue;
+                std::string nm = nodeNameFromKey(std::get<1>(edge));
+                if (nm.empty()) continue;
+                addWp(getWaypointTypeFromNodeKey(std::get<1>(edge)), nm,
+                      upperStr(trimStr(std::get<2>(edge))), lat, lon, "ALTN");
+            }
+        }
+        for (size_t i=0; i<chosen->seq.size(); ++i) {
+            const auto& fix = chosen->seq[i];
+            double lat = 0.0, lon = 0.0;
+            if (!fixCoord(fix, alt, lat, lon)) continue;
+            addWp(getWaypointTypeForLeg(fix.name, fix.region, fix.section), fix.name,
+                  i < chosen->starCount ? chosen->star : chosen->app, lat, lon, "ALTN", fix.limits);
+        }
+        result.alternateStar = chosen->star;
+        result.connected = chosen->connected;
+        result.alternateApproach = chosen->app;
+        result.alternateRunway = chosen->rwy;
+    }
+
+    double altLat = altData->lat, altLon = altData->lon;
+    if (std::abs(altLat) < 0.01 && std::abs(altLon) < 0.01) getCoord(alt, altLat, altLon);
+    addWp("1", alt, "ADES", altLat, altLon, "ALTN");
+    result.missedApproach = chosenMissedApp;
+    result.missedRunway = (missedRwy == "default") ? missedRunwayFix : missedRwy;
+    result.waypoints = std::move(altWps);
+    double totalDist = 0.0;
+    for (size_t i = 1; i < result.waypoints.size(); ++i) {
+        totalDist += haversine(result.waypoints[i - 1].lat, result.waypoints[i - 1].lon,
+                               result.waypoints[i].lat, result.waypoints[i].lon);
+    }
+    result.distanceNm = totalDist;
+    if (result.waypoints.size() < 2) {
+        errorOut = "No alternate route found";
+        return false;
+    }
+    return true;
 }
 
 

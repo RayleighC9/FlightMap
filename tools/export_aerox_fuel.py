@@ -1,58 +1,77 @@
 #!/usr/bin/env python
 """Export fuel/performance lookup tables from the aerox package.
 
-Run with the conda environment that has `aerox` installed, e.g.:
+Run with the conda environment containing the AeroX dependencies, e.g.:
     D:\\anacoda\\envs\\aerox\\python.exe tools/export_aerox_fuel.py
 
 Output: res/webmap/assets/fuel/<ICAO>.json and index.json
-Tables are sampled from aerox.models.build_fuel_model (LGPL-3.0, see aerox-0.11/LICENSE).
+Tables are sampled from aerox.models.build_fuel_model (LGPL-3.0, see thirdparty/aerox-0.11/LICENSE).
 """
 
 from __future__ import annotations
 
 import json
 import math
+import sys
+from dataclasses import replace
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 import numpy as np
 
+ROOT = Path(__file__).resolve().parents[1]
+OUT_DIR = ROOT / "res" / "webmap" / "assets" / "fuel"
+# Use the same aircraft and engine data as the repository, even if the
+# Python environment also has a different version installed.
+sys.path.insert(0, str(ROOT / "thirdparty" / "aerox-0.11" / "src"))
 from aerox import aero, load_aircraft
 from aerox.models import build_fuel_model
 from aerox.models.drag import build_parabolic_polar
-from aerox.models.fuel import available_fuel_models
+from aerox.models.fuel import MACH_EXPONENT, REFERENCE_MACH
 
-ROOT = Path(__file__).resolve().parents[1]
-OUT_DIR = ROOT / "res" / "webmap" / "assets" / "fuel"
+LIMITS = json.loads(Path(__file__).with_name("aircraft_limits.json").read_text(encoding="utf8"))
+FUEL_KG_PER_LITRE = 0.785
+GP7270_SOURCE = "https://www.scribd.com/document/929996967/2018-Engine-Values-Book-EVB-2018-IBA"
 
-# Requested aircraft with chosen engine and calibration handling.
-# `borrow` duplicates the calibrated TSFC/idle flow from another aerox calibration
-# when the type itself has no calibration (marked as estimated in the output).
+# Borrow only effective TSFC. AeroX derives idle flow and reference thrust
+# from the target engine. All airframes retain their own drag and kinematics.
 TARGETS = [
+    {"code": "BCS1", "borrow": ("A20N", "PW1127G-JM")},
+    {"code": "BCS3", "borrow": ("A20N", "PW1127G-JM")},
+    {"code": "A318", "engineVariant": "CFM56-5B9/3", "borrow": ("A319", None)},
+    {"code": "A319"},
+    {"code": "A320"},
+    {"code": "A321"},
     {"code": "A19N", "engine": "LEAP-1A26", "borrow": ("A20N", "LEAP-1A26")},
     {"code": "A20N", "engine": "LEAP-1A26"},
     {"code": "A21N", "engine": "PW1133G-JM"},
     {"code": "A332"},
     {"code": "A333"},
-    {"code": "A342", "engine": "CFM56-5C2", "tsfc": 1.645182730807296e-05, "borrowLabel": "A333/mixed"},
-    {"code": "A343", "engine": "CFM56-5C4/P", "tsfc": 1.645182730807296e-05, "borrowLabel": "A333/mixed"},
+    {"code": "A338", "borrow": ("A333", None), "speedLimitsFrom": "A339", "iata": "338"},
+    {"code": "A339", "borrow": ("A333", None)},
+    {"code": "A342", "engine": "CFM56-5C2", "borrow": ("A333", None)},
+    {"code": "A343", "engine": "CFM56-5C4/P", "borrow": ("A333", None)},
+    {"code": "A345", "borrow": ("A333", None)},
+    {"code": "A346", "borrow": ("A333", None)},
+    {"code": "A359"},
+    {"code": "A35K", "borrow": ("A359", None)},
+    # GP7270 cruise SFC at M0.85, lb/(lbf h), normalized to AeroX's M0.80.
+    {"code": "A388", "cruiseSfc": 0.560, "sfcMach": 0.85, "sfcSource": GP7270_SOURCE},
+    {"code": "B737"},
     {"code": "B738"},
+    {"code": "B739"},
+    {"code": "B37M", "borrow": ("A20N", "LEAP-1A26")},
+    {"code": "B38M", "borrow": ("A20N", "LEAP-1A26")},
+    {"code": "B39M", "engine": "LEAP-1B28", "borrow": ("A20N", "LEAP-1A26")},
+    {"code": "B744"},
+    {"code": "B748", "borrow": ("B789", None)},
+    {"code": "B772", "name": "Boeing 777-200ER", "iata": "772"},
+    {"code": "B77L", "engine": "GE90-115B", "borrow": ("B77W", "GE90-115B")},
     {"code": "B77W"},
-    {"code": "B77L", "engine": "GE90-115B", "tsfc": 1.5748855002519558e-05, "borrowLabel": "B77W/ge90_115b"},
+    {"code": "B788", "borrow": ("B789", None)},
+    {"code": "B789"},
+    {"code": "B78X"},
 ]
-
-# MZFW values missing (null) in aerox records; filled with typical published values.
-MZFW_ESTIMATES = {
-    "A19N": 60300,
-    "A20N": 64300,
-    "A21N": 75600,
-    "A332": 170000,
-    "A333": 175000,
-    "A342": 169000,
-    "A343": 178000,
-    "B738": 62731,
-    "B77W": 237682,
-    "B77L": 209106,
-}
 
 ISA_DEVS = [-20, -10, 0, 10, 20]
 HOLDING_ALT_FT = list(range(0, 20001, 500))
@@ -92,9 +111,9 @@ def mach_grid(ac):
     mmo = float(ac.mmo or 0.85)
     lo = max(0.50, round((cruise - 0.06) * 100) / 100)
     hi = min(mmo, round((cruise + 0.06) * 100) / 100)
-    vals = [round(x, 2) for x in np.arange(lo, hi + 1e-9, 0.01)]
+    vals = [round(x, 3) for x in np.arange(lo, hi + 1e-9, 0.002)]
     if not any(abs(v - cruise) < 1e-6 for v in vals):
-        vals.append(round(cruise, 2))
+        vals.append(round(cruise, 3))
         vals.sort()
     return vals
 
@@ -102,14 +121,29 @@ def mach_grid(ac):
 def build_model(target):
     code = target["code"]
     ac = load_aircraft(code)
-    tsfc = target.get("tsfc")
-    borrowed = target.get("borrowLabel")
+    limits = LIMITS["aircraft"].get(code, {})
+    ac = replace(ac, mtow=limits.get("mtow", ac.mtow), mfc=limits.get("fuelLitres", ac.mfc),
+                 mzfw=limits.get("mzfw", ac.mzfw))
+    if "speedLimitsFrom" in target:
+        ref = load_aircraft(target["speedLimitsFrom"])
+        ac = replace(ac, vmo=ac.vmo or ref.vmo, mmo=ac.mmo or ref.mmo)
+    if "engineVariant" in target:
+        # The A318 airframe lists the generic CFM56-5B9. The engine table
+        # stores the certified subvariants individually.
+        variant = target["engineVariant"]
+        if not variant.startswith(ac.engine.default + "/"):
+            raise ValueError(f"{variant} does not match {ac.engine.default}")
+        ac = replace(ac, engine=replace(ac.engine, default=variant))
+    tsfc = borrowed = None
     if "borrow" in target:
         ref_code, ref_eng = target["borrow"]
         ref = build_fuel_model(ref_code, engine=ref_eng)
         tsfc = ref.tsfc
         borrowed = f"{ref_code}/{ref.calibration}"
-    model = build_fuel_model(code, engine=target.get("engine"), tsfc=tsfc)
+    elif "cruiseSfc" in target:
+        tsfc = (target["cruiseSfc"] / (9.80665 * 3600)
+                * (REFERENCE_MACH / target["sfcMach"]) ** MACH_EXPONENT)
+    model = build_fuel_model(ac, engine=target.get("engine"), tsfc=tsfc)
     return ac, model, borrowed
 
 
@@ -123,7 +157,7 @@ def sample_cruise(model, fls, machs, masses, dts):
             mass=mass.ravel(),
             dT=dt.ravel(),
         )
-    return np.round(ff.reshape(fl.shape) * 3600.0, 1).ravel().tolist()
+    return np.round(ff.reshape(fl.shape) * 3600.0, 2).ravel().tolist()
 
 
 def phase_speed_vs(k, fl, climb=True):
@@ -215,19 +249,56 @@ def build_phases(k):
 
 
 def main():
+    profiles = json.loads(Path(__file__).with_name("ci_profiles.json").read_text(encoding="utf8"))["aircraft"]
+    for target in TARGETS:
+        p = profiles[target["code"]]
+        if p["unit"] not in ("kg/min", "100 lb/h") or not 0 < p["nominal"] <= p["autoMax"] <= p["max"]:
+            raise ValueError(f"Invalid CI settings for {target['code']}")
+        if "timeCostPerHour" in p or "fuelPricePerKg" in p:
+            if not (p.get("timeCostPerHour", -1) >= 0 and p.get("fuelPricePerKg", 0) > 0):
+                raise ValueError(f"Invalid cost pair for {target['code']}")
     OUT_DIR.mkdir(parents=True, exist_ok=True)
-    index = {"source": "aerox 0.11 (LGPL-3.0)", "aircraft": {}, "families": {"A330": ["A332", "A333"], "A340": ["A342", "A343"]}}
+    with TemporaryDirectory(dir=OUT_DIR) as folder:
+        export_tables(profiles, Path(folder))
+
+
+def export_tables(profiles, folder):
+    index = {"source": "aerox 0.11 (LGPL-3.0)", "aircraft": {}, "families": {
+        "A220": ["BCS1", "BCS3"],
+        "A320": ["A318", "A319", "A320", "A321", "A19N", "A20N", "A21N"],
+        "A330": ["A332", "A333", "A338", "A339"],
+        "A340": ["A342", "A343", "A345", "A346"],
+        "A350": ["A359", "A35K"], "A380": ["A388"],
+        "B737": ["B737", "B738", "B739", "B37M", "B38M", "B39M"],
+        "B747": ["B744", "B748"], "B777": ["B772", "B77L", "B77W"],
+        "B787": ["B788", "B789", "B78X"],
+    }}
+    empty = {"icao": "", "name": "", "iata": "", "engine": "", "empty": True,
+             "costIndex": None, "mass": None, "performance": None, "kinematics": None,
+             "cruiseTable": None, "climbTable": None, "descentTable": None,
+             "holdingTable": None, "alternateTable": None}
+    (folder / "EMPTY.json").write_text(json.dumps(empty, separators=(",", ":")), encoding="utf8")
+    index["aircraft"]["EMPTY"] = {"name": "", "empty": True}
     for target in TARGETS:
         code = target["code"]
+        limits = LIMITS["aircraft"].get(code, {})
+        if not (limits.get("mzfw") or load_aircraft(code).mzfw):
+            print(f"{code}: skipped, no documented maximum zero fuel weight")
+            continue
         ac, model, borrowed = build_model(target)
+        mzfw = ac.mzfw
+        if not ac.oew < mzfw <= ac.mlw <= ac.mtow or not ac.mfc:
+            raise ValueError(f"{code}: inconsistent aircraft limits")
+        # AeroX stores litres. FlightMap and the OFP compare fuel mass in kg.
+        capacity_kg = round(ac.mfc * FUEL_KG_PER_LITRE)
+        source = LIMITS["sources"][limits["source"]] if "mzfw" in limits else "AeroX 0.11"
+        wake = {"super": "J", "heavy": "H", "medium": "M", "light": "L"}[ac.icao_wtc]
         k = ac.kinematic
         masses = mass_grid(ac)
         machs = mach_grid(ac)
         max_fl = (int(ac.ceiling or 41000) // 100 // 10) * 10
         cruise_fls = list(range(200, max_fl + 1, 10))
         profile_fls = list(range(0, max_fl + 1, 10))
-        mzfw = ac.mzfw if ac.mzfw is not None else MZFW_ESTIMATES.get(code)
-        mzfw_est = ac.mzfw is None and mzfw is not None
         climb, descent = build_phases(k)
         cruise_fuel = sample_cruise(model, cruise_fls, machs, masses, ISA_DEVS)
         climb_fuel = sample_climb_descent(model, ac, profile_fls, masses, ISA_DEVS, climb=True)
@@ -236,11 +307,15 @@ def main():
         alternate_fuel = sample_alternate(model, masses, ISA_DEVS)
         doc = {
             "icao": code,
-            "name": getattr(ac, "aircraft", None) or getattr(ac, "name", None) or code,
-            "iata": getattr(ac, "iata", None),
-            "engine": model.engine,
+            "costIndex": profiles[code],
+            "name": target.get("name") or ac.aircraft or code,
+            "iata": target.get("iata") or str(ac.iata or "").split("/")[0].strip(),
+            "wakeCategory": wake,
+            "engine": model.engine or ac.engine.default,
             "calibration": model.calibration,
             "calibrationBorrowedFrom": borrowed,
+            "fuelEstimated": model.calibration is None,
+            "tsfcSource": target.get("sfcSource") or borrowed or f"{code}/{model.calibration}",
             "fuelModelParams": {
                 "tsfc": model.tsfc,
                 "idleFuelFlowKgPerSec": model.idle_fuel_flow,
@@ -250,13 +325,16 @@ def main():
             },
             "mass": {
                 "oew": ac.oew, "mtow": ac.mtow, "mlw": ac.mlw,
-                "mzfw": mzfw, "mfc": ac.mfc,
-                "mzfwEstimated": mzfw_est,
+                "mzfw": mzfw, "mfc": capacity_kg, "fuelCapacityLitres": ac.mfc,
+                "fuelDensityKgL": FUEL_KG_PER_LITRE,
+                "mzfwEstimated": False, "mzfwSource": source,
+                "weightVariant": limits.get("variant"),
             },
             "performance": {
                 "cruiseMach": k.cruise_mach, "cruiseTasKt": k.cruise_tas,
                 "cruiseRangeNm": k.cruise_range_nm,
                 "vmoKt": ac.vmo, "mmo": ac.mmo, "ceilingFt": ac.ceiling,
+                "speedLimitsFrom": target.get("speedLimitsFrom"),
                 "paxMax": getattr(ac.pax, "max", None) if getattr(ac, "pax", None) else None,
                 "wingAreaM2": getattr(ac.wing, "area", None), "wingSpanM": getattr(ac.wing, "span", None),
             },
@@ -292,19 +370,24 @@ def main():
                 "fuelKgH": alternate_fuel,
             },
         }
-        path = OUT_DIR / f"{code}.json"
-        path.write_text(json.dumps(doc, ensure_ascii=False, separators=(",", ":")), encoding="utf8")
+        path = folder / f"{code}.json"
+        path.write_text(json.dumps(doc, ensure_ascii=False, allow_nan=False, separators=(",", ":")), encoding="utf8")
         index["aircraft"][code] = {
             "name": doc["name"], "engine": doc["engine"], "calibration": doc["calibration"],
-            "calibrationBorrowedFrom": borrowed,
+            "calibrationBorrowedFrom": borrowed, "fuelEstimated": doc["fuelEstimated"],
+            "mzfwEstimated": False, "wakeCategory": wake,
             "cruiseMach": k.cruise_mach, "cruiseTasKt": k.cruise_tas,
-            "mtow": ac.mtow, "mlw": ac.mlw, "mzfw": mzfw, "oew": ac.oew, "mfc": ac.mfc,
+            "mtow": ac.mtow, "mlw": ac.mlw, "mzfw": mzfw, "oew": ac.oew, "mfc": capacity_kg,
         }
         print(f"{code}: engine={doc['engine']} cal={doc['calibration']} borrowed={borrowed} "
               f"masses={len(masses)} machs={len(machs)} fls={len(cruise_fls)} "
               f"size={path.stat().st_size/1024:.1f}KB")
-    (OUT_DIR / "index.json").write_text(json.dumps(index, ensure_ascii=False, indent=1), encoding="utf8")
-    print("Index written:", OUT_DIR / "index.json")
+    for name, codes in index["families"].items():
+        index["families"][name] = [code for code in codes if code in index["aircraft"]]
+    (folder / "index.json").write_text(json.dumps(index, ensure_ascii=False, indent=1), encoding="utf8")
+    for code in [*index["aircraft"], "index"]:
+        (folder / f"{code}.json").replace(OUT_DIR / f"{code}.json")
+    print(f"Exported {len(index['aircraft']) - 1} aircraft to {OUT_DIR}")
 
 
 if __name__ == "__main__":

@@ -18,6 +18,7 @@
 
 #include "core/Plugin.h"
 #include "core/Log.h"
+#include "core/FlightMapBriefInterceptor.h"
 #include "nav/NavDataService.h"
 #include "browser/MapBrowser.h"
 #include "bridge/JsBridge.h"
@@ -42,7 +43,9 @@
 #include <XPLMDisplay.h>
 #include <XPLMMenus.h>
 #include <XPLMWeather.h>
+#include <XPLMScenery.h>
 #include <XPLMNavigation.h>
+#include <XPLMGraphics.h>
 #endif
 
 #include <cmath>
@@ -90,6 +93,25 @@ bool equalsNoCase(const char* a, const std::string& b) {
         if (c != d) return false;
     }
     return true;
+}
+
+// TCAS target string datarefs (flight_id / icao_type) are byte arrays of 64 fixed 8-byte slots.
+std::string readTcasString(const unsigned char* buf, int bufLen, int slot) {
+    const int stride = 8;
+    int start = slot * stride;
+    std::string out;
+    if (!buf || start < 0 || start >= bufLen) return out;
+    for (int i = 0; i < stride - 1 && start + i < bufLen; ++i) {
+        unsigned char c = buf[start + i];
+        if (c == 0) break;
+        if (c >= 32 && c < 127) out.push_back((char)c);
+    }
+    while (!out.empty() && out.back() == ' ') out.pop_back();
+    size_t lead = 0;
+    while (lead < out.size() && out[lead] == ' ') ++lead;
+    if (lead > 0 && lead < out.size()) out.erase(0, lead);
+    if (lead >= out.size()) out.clear();
+    return out;
 }
 
 } // namespace
@@ -154,6 +176,14 @@ void Plugin::resolvePaths() {
     }
     FM_LOG("HTTP port: %d", httpPort_);
 
+    {
+        std::ifstream sf(pluginPath_ + "/../rayleighbrief_intercept.txt");
+        if (!sf.is_open()) sf.open(pluginPath_ + "/../simbrief_intercept.txt");
+        int v = 0;
+        if (sf >> v) rayleighBriefInterceptEnabled_ = (v != 0);
+    }
+    FM_LOG("RayleighBrief intercept: %s", rayleighBriefInterceptEnabled_ ? "enabled" : "disabled");
+
     historyDir_ = pluginPath_ + "/../flyhistory";
 #ifdef _WIN32
     std::string historyDirWin = historyDir_;
@@ -170,6 +200,15 @@ bool Plugin::saveHttpPort(int port) {
     if (!f.is_open()) return false;
     f << port << "\n";
     return true;
+}
+
+void Plugin::setRayleighBriefInterceptEnabled(bool enabled) {
+    rayleighBriefInterceptEnabled_ = enabled;
+    rayleighBriefInterceptSetPort(httpActivePort_);
+    rayleighBriefInterceptSetEnabled(enabled);
+    std::ofstream f(pluginPath_ + "/../rayleighbrief_intercept.txt");
+    if (f.is_open()) f << (enabled ? "1\n" : "0\n");
+    FM_LOG("RayleighBrief intercept %s", enabled ? "enabled" : "disabled");
 }
 
 bool Plugin::startHttpServerWithFallback(int preferredPort) {
@@ -199,6 +238,8 @@ bool Plugin::startHttpServerWithFallback(int preferredPort) {
 void Plugin::restartHttpServer() {
     if (startHttpServerWithFallback(httpPort_)) {
         FM_LOG("HTTP server restarted on port %d", httpActivePort_);
+        rayleighBriefInterceptSetPort(httpActivePort_);
+        if (rayleighBriefInterceptEnabled_) rayleighBriefInterceptSetEnabled(true);
     } else {
         FM_LOG("HTTP server restart failed on port %d", httpPort_);
     }
@@ -271,6 +312,9 @@ bool Plugin::enable() {
     jsBridge_ = std::make_unique<JsBridge>();
     if (!startHttpServerWithFallback(httpPort_)) {
         FM_LOG("HTTP server start failed!");
+    } else {
+        rayleighBriefInterceptSetPort(httpActivePort_);
+        if (rayleighBriefInterceptEnabled_) rayleighBriefInterceptSetEnabled(true);
     }
 
 #ifdef BUILD_XPLM_PLUGIN
@@ -298,6 +342,7 @@ bool Plugin::enable() {
 
 void Plugin::disable() {
     enabled_ = false;
+    rayleighBriefInterceptSetEnabled(false);
 
 #ifdef BUILD_XPLM_PLUGIN
     // Destroy browser window
@@ -362,6 +407,7 @@ Plugin::WindInfo Plugin::getWeatherAt(double lat, double lon, const std::string&
     if (!weatherDone_) return out;
 
     out.windDirDeg = weatherResDir_;
+    out.metar = weatherResMetar_;
     out.windSpeedKt = weatherResSpdKt_;
     out.tempC = weatherResTempC_;
     out.isaDevC = weatherResIsaDevC_;
@@ -372,12 +418,48 @@ Plugin::WindInfo Plugin::getWeatherAt(double lat, double lon, const std::string&
     return out;
 }
 
+// The HTTP server is serial. Only the flight loop may call the scenery SDK.
+std::vector<float> Plugin::sceneryValues(const std::vector<std::pair<double, double>>& points, bool terrain) {
+    std::unique_lock<std::mutex> lock(weatherMutex_);
+    variations_.clear();
+    terrainRequested_ = terrain;
+    variationPoints_ = points;
+    if (!weatherCv_.wait_for(lock, std::chrono::milliseconds(600), [this] { return variationPoints_.empty(); }))
+        variationPoints_.clear();
+    return variations_;
+}
+
 void Plugin::processWeatherRequest() {
 #ifdef BUILD_XPLM_PLUGIN
     double lat = 0.0, lon = 0.0, reqAltFt = 0.0;
     std::string icao;
     {
         std::lock_guard<std::mutex> lock(weatherMutex_);
+        if (!variationPoints_.empty()) {
+            auto probe = terrainRequested_ ? XPLMCreateProbe(xplm_ProbeY) : nullptr;
+            for (const auto& point : variationPoints_) {
+                if (!terrainRequested_) {
+                    variations_.push_back(XPLMGetMagneticVariation(point.first, point.second));
+                    continue;
+                }
+                float ft = NAN;
+                // Probe only near the loaded scenery. Far-away MSL values are unknown.
+                if (probe && std::abs(point.first-acLat_) < 1.5 && std::abs(std::remainder(point.second-acLon_,360.)) < 1.5) {
+                    double x,y,z,latHit,lonHit,height;
+                    XPLMWorldToLocal(point.first,point.second,0,&x,&y,&z);
+                    XPLMProbeInfo_t hit{};
+                    hit.structSize=sizeof(hit);
+                    if (XPLMProbeTerrainXYZ(probe,float(x),float(y),float(z),&hit)==xplm_ProbeHitTerrain) {
+                        XPLMLocalToWorld(hit.locationX,hit.locationY,hit.locationZ,&latHit,&lonHit,&height);
+                        ft=float(height*3.280839895);
+                    }
+                }
+                variations_.push_back(ft);
+            }
+            if (probe) XPLMDestroyProbe(probe);
+            variationPoints_.clear();
+            weatherCv_.notify_all();
+        }
         if (!weatherPending_) return;
         lat = weatherReqLat_;
         lon = weatherReqLon_;
@@ -473,6 +555,7 @@ void Plugin::processWeatherRequest() {
 
     double dir = 0.0, spdMs = 0.0;
     bool valid = false;
+    std::string metarText;
     if (aloft) {
         // Aloft wind: best available data at the requested altitude (no METAR fallback)
         if (infoValid) {
@@ -489,11 +572,13 @@ void Plugin::processWeatherRequest() {
         }
         // Far airports: XPLMGetWeatherAtLocation only has best-effort data outside the local region,
         // so read the last-downloaded METAR wind group for the airport instead
-        if (!icao.empty() && !(detailed && infoValid)) {
+        if (!icao.empty()) {
             XPLMFixedString150_t metar = {};
             XPLMGetMETARForAirport(icao.c_str(), &metar);
+            metar.buffer[sizeof(metar.buffer) - 1] = '\0';
+            metarText = metar.buffer;
             double mDir = 0.0, mSpdKt = 0.0;
-            if (parseMetarWind(metar.buffer, mDir, mSpdKt)) {
+            if (!valid && parseMetarWind(metar.buffer, mDir, mSpdKt)) {
                 dir = mDir;
                 spdMs = mSpdKt / 1.9438444924406;
                 valid = true;
@@ -522,6 +607,7 @@ void Plugin::processWeatherRequest() {
     {
         std::lock_guard<std::mutex> lock(weatherMutex_);
         weatherResDir_ = dir;
+        weatherResMetar_ = metarText;
         weatherResSpdKt_ = spdMs * 1.9438444924406;
         weatherResTempC_ = tempC;
         weatherResIsaDevC_ = isaDevC;
@@ -535,6 +621,7 @@ void Plugin::processWeatherRequest() {
 void Plugin::update() {
     if (!enabled_) return;
 
+    rayleighBriefInterceptTick();
     processWeatherRequest();
 
     if (mapBrowser_) {
@@ -549,6 +636,8 @@ void Plugin::update() {
     static XPLMDataRef spdRef = XPLMFindDataRef("sim/flightmodel/position/groundspeed");
     static XPLMDataRef altRef = XPLMFindDataRef("sim/flightmodel/position/elevation");
     static XPLMDataRef localTimeRef = XPLMFindDataRef("sim/time/local_time_sec");
+    static XPLMDataRef zuluTimeRef = XPLMFindDataRef("sim/time/zulu_time_sec");
+    static XPLMDataRef groundRef = XPLMFindDataRef("sim/flightmodel/failures/onground_any");
     static XPLMDataRef flightTimeRef = XPLMFindDataRef("sim/time/total_flight_time_sec");
     static XPLMDataRef beaconRef = XPLMFindDataRef("sim/cockpit/electrical/beacon_lights_on");
     if (!beaconRef) beaconRef = XPLMFindDataRef("sim/cockpit2/switches/beacon_on");
@@ -558,9 +647,11 @@ void Plugin::update() {
         acLon_ = XPLMGetDatad(lonRef);
         acHeading_ = psiRef ? XPLMGetDataf(psiRef) : 0.0;
         acSpeed_ = spdRef ? XPLMGetDataf(spdRef) : 0.0f;
-        acAlt_ = altRef ? XPLMGetDataf(altRef) : 0.0f;
+        acAlt_ = altRef ? static_cast<float>(XPLMGetDatad(altRef)) : 0.0f;
     }
     simLocalTimeSec_ = localTimeRef ? (double)XPLMGetDataf(localTimeRef) : 0.0;
+    simZuluTimeSec_ = zuluTimeRef ? (double)XPLMGetDataf(zuluTimeRef) : -1.0;
+    acOnGround_ = groundRef ? XPLMGetDatai(groundRef) : -1;
     simFlightTimeSec_ = flightTimeRef ? (double)XPLMGetDataf(flightTimeRef) : 0.0;
 
     // Beacon light switch delimits flights: turning it on starts a fresh history record
@@ -572,7 +663,140 @@ void Plugin::update() {
         }
         lastBeaconOn_ = beacon;
     }
+    readTrafficTargets();
     writeHistoryPoint();
+#endif
+}
+
+std::vector<Plugin::TrafficTarget> Plugin::getTrafficSnapshot() {
+    std::lock_guard<std::mutex> lock(trafficMutex_);
+    return traffic_;
+}
+
+void Plugin::readTrafficTargets() {
+#ifdef BUILD_XPLM_PLUGIN
+    auto now = std::chrono::steady_clock::now();
+    if (lastTrafficRead_.time_since_epoch().count() != 0) {
+        auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(now - lastTrafficRead_).count();
+        if (ms < 200) return;
+    }
+    lastTrafficRead_ = now;
+
+    static XPLMDataRef modeSRef = XPLMFindDataRef("sim/cockpit2/tcas/targets/modeS_id");
+    static XPLMDataRef flightIdRef = XPLMFindDataRef("sim/cockpit2/tcas/targets/flight_id");
+    static XPLMDataRef icaoTypeRef = XPLMFindDataRef("sim/cockpit2/tcas/targets/icao_type");
+    static XPLMDataRef tcasLatRef = XPLMFindDataRef("sim/cockpit2/tcas/targets/position/lat");
+    static XPLMDataRef tcasLonRef = XPLMFindDataRef("sim/cockpit2/tcas/targets/position/lon");
+    static XPLMDataRef tcasEleRef = XPLMFindDataRef("sim/cockpit2/tcas/targets/position/ele");
+    static XPLMDataRef tcasPsiRef = XPLMFindDataRef("sim/cockpit2/tcas/targets/position/psi");
+    static XPLMDataRef tcasHpathRef = XPLMFindDataRef("sim/cockpit2/tcas/targets/position/hpath");
+    static XPLMDataRef vxRef = XPLMFindDataRef("sim/cockpit2/tcas/targets/position/vx");
+    static XPLMDataRef vyRef = XPLMFindDataRef("sim/cockpit2/tcas/targets/position/vy");
+    static XPLMDataRef vzRef = XPLMFindDataRef("sim/cockpit2/tcas/targets/position/vz");
+    static XPLMDataRef vsRef = XPLMFindDataRef("sim/cockpit2/tcas/targets/position/vertical_speed");
+    static XPLMDataRef tcasXRef = XPLMFindDataRef("sim/cockpit2/tcas/targets/position/x");
+    static XPLMDataRef tcasYRef = XPLMFindDataRef("sim/cockpit2/tcas/targets/position/y");
+    static XPLMDataRef tcasZRef = XPLMFindDataRef("sim/cockpit2/tcas/targets/position/z");
+
+    if (!modeSRef) return;
+    const int kMaxTargets = 64;
+    int count = XPLMGetDatavi(modeSRef, nullptr, 0, 0);
+    if (count <= 0) {
+        std::lock_guard<std::mutex> lock(trafficMutex_);
+        traffic_.clear();
+        return;
+    }
+    if (count > kMaxTargets) count = kMaxTargets;
+
+    int modeS[kMaxTargets] = {};
+    float lat[kMaxTargets] = {};
+    float lon[kMaxTargets] = {};
+    float ele[kMaxTargets] = {};
+    float psi[kMaxTargets] = {};
+    float hpath[kMaxTargets] = {};
+    float vx[kMaxTargets] = {}, vy[kMaxTargets] = {}, vz[kMaxTargets] = {}, vs[kMaxTargets] = {};
+    float px[kMaxTargets] = {};
+    float py[kMaxTargets] = {};
+    float pz[kMaxTargets] = {};
+    XPLMGetDatavi(modeSRef, modeS, 0, count);
+    if (tcasLatRef) XPLMGetDatavf(tcasLatRef, lat, 0, count);
+    if (tcasLonRef) XPLMGetDatavf(tcasLonRef, lon, 0, count);
+    if (tcasEleRef) XPLMGetDatavf(tcasEleRef, ele, 0, count);
+    if (tcasPsiRef) XPLMGetDatavf(tcasPsiRef, psi, 0, count);
+    if (tcasHpathRef) XPLMGetDatavf(tcasHpathRef, hpath, 0, count);
+    if (vxRef) XPLMGetDatavf(vxRef, vx, 0, count);
+    if (vzRef) XPLMGetDatavf(vzRef, vz, 0, count);
+    const int vsCount = vsRef ? XPLMGetDatavf(vsRef, vs, 0, count) : 0;
+    const int vyCount = vyRef ? XPLMGetDatavf(vyRef, vy, 0, count) : 0;
+    if (tcasXRef) XPLMGetDatavf(tcasXRef, px, 0, count);
+    if (tcasYRef) XPLMGetDatavf(tcasYRef, py, 0, count);
+    if (tcasZRef) XPLMGetDatavf(tcasZRef, pz, 0, count);
+
+    unsigned char flightBuf[512] = {};
+    unsigned char icaoBuf[512] = {};
+    int flightLen = flightIdRef ? XPLMGetDatab(flightIdRef, flightBuf, 0, (int)sizeof(flightBuf)) : 0;
+    int icaoLen = icaoTypeRef ? XPLMGetDatab(icaoTypeRef, icaoBuf, 0, (int)sizeof(icaoBuf)) : 0;
+
+    std::vector<TrafficTarget> next;
+    next.reserve(16);
+    for (int i = 1; i < count; ++i) {
+        std::string callsign = readTcasString(flightBuf, flightLen, i);
+        std::string icaoType = readTcasString(icaoBuf, icaoLen, i);
+        int ms = modeS[i];
+        if (ms == 0 && callsign.empty() && icaoType.empty()) continue;
+
+        double la = (double)lat[i];
+        double lo = (double)lon[i];
+        double altM = (double)ele[i];
+        bool posOk = std::isfinite(la) && std::isfinite(lo) && std::isfinite(altM) &&
+                     la >= -90.0 && la <= 90.0 && lo >= -180.0 && lo <= 180.0;
+        if (!posOk || (std::fabs(la) < 1e-6 && std::fabs(lo) < 1e-6)) {
+            // Fallback: derive lat/lon/alt from local scene coordinates
+            if (std::isfinite(px[i]) && std::isfinite(py[i]) && std::isfinite(pz[i]) &&
+                (std::fabs(px[i]) > 0.01f || std::fabs(pz[i]) > 0.01f)) {
+                double wl = 0.0, wn = 0.0, wa = 0.0;
+                XPLMLocalToWorld((double)px[i], (double)py[i], (double)pz[i], &wl, &wn, &wa);
+                if (std::isfinite(wl) && std::isfinite(wn) && wl >= -90.0 && wl <= 90.0 &&
+                    wn >= -180.0 && wn <= 180.0) {
+                    la = wl;
+                    lo = wn;
+                    altM = std::isfinite(wa) ? wa : 0.0;
+                    posOk = true;
+                }
+            }
+            if (!posOk) continue;
+        }
+
+        float h = std::isfinite(psi[i]) ? psi[i] : (std::isfinite(hpath[i]) ? hpath[i] : 0.0f);
+        if (!std::isfinite(h)) h = 0.0f;
+        while (h < 0.0f) h += 360.0f;
+        while (h >= 360.0f) h -= 360.0f;
+
+        TrafficTarget t;
+        t.modeSCode = ms;
+        t.callsign = callsign;
+        t.icaoType = icaoType;
+        t.lat = la;
+        t.lon = lo;
+        t.altFt = altM * 3.280839895;
+        t.headingDeg = h;
+        // V_msc includes vertical movement. Ground speed uses horizontal velocity only.
+        const float horizontal = std::hypot(vx[i], vz[i]);
+        t.speedKt = std::isfinite(horizontal) ? horizontal * 1.94384449f : 0.0f;
+        t.relativeFt = (altM - acAlt_) * 3.280839895;
+        t.distanceNm = NavDataService::haversine(acLat_, acLon_, la, lo);
+        if (i < vsCount && std::isfinite(vs[i])) {
+            t.verticalFpm = vs[i];
+            t.hasVerticalSpeed = true;
+        } else if (i < vyCount && std::isfinite(vy[i])) {
+            t.verticalFpm = vy[i] * 196.850394f;
+            t.hasVerticalSpeed = true;
+        }
+        next.push_back(std::move(t));
+    }
+
+    std::lock_guard<std::mutex> lock(trafficMutex_);
+    traffic_.swap(next);
 #endif
 }
 
@@ -636,9 +860,9 @@ static float flightLoopCallback(float elapsedMe, float elapsedSim, int counter, 
 }
 
 PLUGIN_API int XPluginStart(char* outName, char* outSig, char* outDesc) {
-    std::strcpy(outName, "FlightMap V1.0.0");
+    std::strcpy(outName, "FlightMap V2.0.0");
     std::strcpy(outSig, "Rayleigh.flightmap");
-    std::strcpy(outDesc, "FlightMap - Taxi Map, Navigation, Route Planning & FMS Export");
+    std::strcpy(outDesc, "FlightMap - Taxi Map, Navigation, Route ,Dispatch & FMS Export");
 
     gPlugin = new Plugin();
     char pluginPath[512] = {};

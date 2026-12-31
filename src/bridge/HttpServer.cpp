@@ -17,14 +17,23 @@
  */
 
 #include "bridge/HttpServer.h"
+#include "performance/Takeoff.h"
 #include "bridge/JsBridge.h"
+#include "bridge/MapCache.h"
+#include "bridge/FlightMapBriefXmlToJson.h"
+#include "bridge/BriefingPdf.h"
+#include "bridge/BriefingStore.h"
 #include "core/Log.h"
 #include "core/Plugin.h"
 #include "nav/NavDataService.h"
 
 #ifdef _WIN32
 #include <winsock2.h>
+#include <ws2tcpip.h>
 #include <windows.h>
+#include <winhttp.h>
+#include "bridge/ChartFields.h"
+#pragma comment(lib, "winhttp.lib")
 #pragma comment(lib, "ws2_32.lib")
 typedef SOCKET sock_t;
 #define SOCK_ERR SOCKET_ERROR
@@ -46,6 +55,7 @@ static void doneWinsock() {}
 #endif
 
 #include <cctype>
+#include <charconv>
 #include <algorithm>
 #include "nav/grib2/grib2.h"
 #include <cmath>
@@ -53,7 +63,9 @@ static void doneWinsock() {}
 #include <cstring>
 #include <sstream>
 #include <fstream>
+#include <filesystem>
 #include <map>
+#include <deque>
 #include <vector>
 #include <thread>
 #include <mutex>
@@ -62,6 +74,86 @@ static void doneWinsock() {}
 #include <cstdlib>
 
 namespace flightmap {
+
+struct HttpConnTask {
+    sock_t sock;
+    std::string method;
+    std::string path;
+    std::string body;
+};
+
+// Resolve the server interface of this connection. LAN and loopback clients
+// share the raw cache, but each needs its own absolute MapLibre resource URLs.
+static std::string mapResourceHost(sock_t client, const std::string& path) {
+    if (path.rfind("/mapcache/style/", 0) != 0 && path.rfind("/mapcache/planet", 0) != 0)
+        return {};
+    sockaddr_in addr{};
+#ifdef _WIN32
+    int size = sizeof(addr);
+#else
+    socklen_t size = sizeof(addr);
+#endif
+    char ip[INET_ADDRSTRLEN]{};
+    if (getsockname(client, reinterpret_cast<sockaddr*>(&addr), &size) == 0 &&
+        inet_ntop(AF_INET, &addr.sin_addr, ip, sizeof(ip))) return ip;
+    return {};
+}
+
+struct HttpWorkerPool {
+    std::deque<HttpConnTask> queue;
+    std::mutex mu;
+    std::condition_variable cv;
+    bool stop = false;
+    std::vector<std::thread> workers;
+    std::function<void(HttpConnTask&&)> handler;
+
+    void start(int count, std::function<void(HttpConnTask&&)> h) {
+        handler = std::move(h);
+        for (int i = 0; i < count; ++i) {
+            workers.emplace_back([this]() {
+                for (;;) {
+                    HttpConnTask task;
+                    {
+                        std::unique_lock<std::mutex> lk(mu);
+                        cv.wait(lk, [this]() { return stop || !queue.empty(); });
+                        if (queue.empty()) return;
+                        task = std::move(queue.front());
+                        queue.pop_front();
+                    }
+                    handler(std::move(task));
+                }
+            });
+        }
+    }
+
+    void enqueue(HttpConnTask&& task) {
+        {
+            std::lock_guard<std::mutex> lk(mu);
+            if (stop) {
+                SOCK_CLOSE(task.sock);
+                return;
+            }
+            queue.push_back(std::move(task));
+        }
+        cv.notify_one();
+    }
+
+    void shutdown() {
+        {
+            std::lock_guard<std::mutex> lk(mu);
+            if (stop) return;
+            stop = true;
+        }
+        cv.notify_all();
+        for (auto& th : workers) {
+            if (th.joinable()) th.join();
+        }
+        workers.clear();
+        std::lock_guard<std::mutex> lk(mu);
+        for (auto& t : queue) SOCK_CLOSE(t.sock);
+        queue.clear();
+    }
+};
 
 HttpServer::HttpServer() = default;
 
@@ -185,6 +277,8 @@ struct GribWeatherInfo {
     double tempC = 0.0;
     double isaDevC = 0.0;
     bool valid = false;
+    bool inGrid = false;
+    std::string stamp;
 };
 
 struct GribCacheData {
@@ -199,12 +293,6 @@ struct GribCacheData {
 
 static GribCacheData g_gribCache;
 static std::mutex g_gribMutex;
-static std::chrono::steady_clock::time_point g_lastGribAttempt{};
-
-static bool gribFileExists(const std::string& p) {
-    DWORD a = GetFileAttributesA(p.c_str());
-    return a != INVALID_FILE_ATTRIBUTES && !(a & FILE_ATTRIBUTE_DIRECTORY);
-}
 
 static long long gribFileMtime(const std::string& p) {
     WIN32_FILE_ATTRIBUTE_DATA d;
@@ -272,7 +360,8 @@ static bool loadGribFields(const std::string& path,
         const unsigned char* ptr = (const unsigned char*)bytes.data() + pos;
         uint64_t total = 0;
         for (int i = 0; i < 8; i++) total = (total << 8) | ptr[8 + i];
-        if (total < 16 || pos + total > bytes.size()) break;
+        if (total < 20 || total > bytes.size()-pos || ptr[7]!=2 ||
+            std::memcmp(ptr+total-4,"7777",4)!=0) break;
         unsigned char* msg = (unsigned char*)bytes.data() + pos;
         gribfield* gfld = nullptr;
         int ret = g2_getfld(msg, 1, 1, 1, &gfld);
@@ -311,7 +400,7 @@ static bool loadGribFields(const std::string& path,
                 }
             }
         }
-        if (gfld) g2_free(gfld);
+        if (ret==0 && gfld) g2_free(gfld);
         off = pos + (size_t)total;
     }
     return gotGrid;
@@ -403,13 +492,11 @@ static double gribSampleLevel(const std::vector<float>& arr, const GribCacheData
     return v00 * (1.0 - fr) * (1.0 - fc) + v01 * (1.0 - fr) * fc + v10 * fr * (1.0 - fc) + v11 * fr * fc;
 }
 
-static bool queryGribWeather(const Plugin* plugin, double lat, double lon, double altFt, GribWeatherInfo& out) {
-    if (!plugin || !std::isfinite(lat) || !std::isfinite(lon) || !std::isfinite(altFt)) return false;
-    std::lock_guard<std::mutex> lock(g_gribMutex);
-    if (!ensureGribLoaded(plugin)) return false;
-    const GribCacheData& c = g_gribCache;
+static bool sampleGribWeather(const GribCacheData& c, double lat, double lon, double altFt, GribWeatherInfo& out) {
     if (c.nlev <= 0 || c.nx <= 0 || c.ny <= 0) return false;
     double p = pressureHpaAtAltFt(altFt);
+    out.inGrid = p >= c.levels.front() && p <= c.levels.back();
+    out.stamp = c.stamp;
     int i0 = 0, i1 = 0;
     double tv = 0.0;
     if (p <= c.levels.front()) {
@@ -456,6 +543,144 @@ static bool queryGribWeather(const Plugin* plugin, double lat, double lon, doubl
     out.isaDevC = out.tempC - isaTempCFt(altFt);
     out.valid = true;
     return true;
+}
+
+static bool queryGribWeather(const Plugin* plugin, double lat, double lon, double altFt, GribWeatherInfo& out) {
+    if (!plugin || !std::isfinite(lat) || !std::isfinite(lon) || !std::isfinite(altFt)) return false;
+    std::lock_guard<std::mutex> lock(g_gribMutex);
+    return ensureGribLoaded(plugin) && sampleGribWeather(g_gribCache,lat,lon,altFt,out);
+}
+
+// The route editor sends unique (latitude, longitude, altitude in feet)
+// triples. Use a single GRIB snapshot for all points of a comparison.
+static std::string routeWeather(const Plugin* plugin, const std::string& body) {
+    if (!plugin || body.empty() || body.size() > 512 * 1024) return {};
+    std::istringstream input(body);
+    input.imbue(std::locale::classic());
+    std::ostringstream out;
+    out.imbue(std::locale::classic());
+    out.precision(9);
+    std::lock_guard<std::mutex> lock(g_gribMutex);
+    if (!ensureGribLoaded(plugin)) return "{}";
+    const auto& stamp = g_gribCache.stamp;
+    if (stamp.empty() || stamp.find_first_not_of("0123456789-.") != std::string::npos) return "{}";
+    out << "{\"stamp\":\"" << stamp << "\",\"rows\":[";
+    double lat, lon, ft;
+    int count = 0;
+    while (input >> lat) {
+        if (!(input >> lon >> ft) || !(std::abs(lat) <= 90 && std::abs(lon) <= 180 &&
+            ft >= -2000 && ft <= 65000) || count >= 12000) return {};
+        if (count++) out << ',';
+        GribWeatherInfo w;
+        if (sampleGribWeather(g_gribCache, lat, lon, ft, w) && w.valid &&
+            std::isfinite(w.windDirDeg) && w.windSpeedKt < 500 && w.tempC > -150 && w.tempC < 80) {
+            out << '[' << w.windDirDeg << ',' << w.windSpeedKt << ',' << w.tempC
+                << ',' << w.isaDevC << ',' << (w.inGrid ? 1 : 0) << ']';
+        } else out << "null";
+    }
+    if (!input.eof() || !count) return {};
+    out << "]}";
+    return out.str();
+}
+
+// One batch per OFP. W = wind grid, P = profile, H = hazard grid.
+// First line: reference cruise altitude then three UAD altitudes, all in feet.
+static std::string chartWeather(const Plugin* plugin,const std::string& body) {
+    if (!plugin || body.size()>512*1024) return {};
+    std::istringstream input(body);
+    int cruise,levels[3];
+    if (!(input>>cruise>>levels[0]>>levels[1]>>levels[2]) || cruise<=0 || cruise>65000 ||
+        levels[0]<1000 || levels[2]>60000 || levels[0]>=levels[1] || levels[1]>=levels[2]) return {};
+    struct Point {double lat,lon;};
+    std::vector<Point> winds,profile,hazards;
+    char type;
+    Point p;
+    while (input>>type) {
+        if (!(input>>p.lat>>p.lon) || !(std::abs(p.lat)<=90 && std::abs(p.lon)<=180)) return {};
+        if (type=='W' && winds.size()<512) winds.push_back(p);
+        else if (type=='P' && profile.size()<512) profile.push_back(p);
+        else if (type=='H' && hazards.size()<16000) hazards.push_back(p);
+        else return {};
+    }
+    std::ostringstream out;
+    out.imbue(std::locale::classic());
+    std::string stamp;
+    auto number=[&](double v){if (std::isfinite(v)) out<<v; else out<<"null";};
+    {
+        std::lock_guard<std::mutex> lock(g_gribMutex);
+        if (!ensureGribLoaded(plugin)) return "{}";
+        stamp=g_gribCache.stamp;
+        if (stamp.empty() || stamp.find_first_not_of("0123456789-.")!=std::string::npos) return "{}";
+        auto wind=[&](Point loc,int feet) {
+            GribWeatherInfo w;
+            if (sampleGribWeather(g_gribCache,loc.lat,loc.lon,feet,w) && w.inGrid &&
+                w.windSpeedKt<500 && w.tempC>-150 && w.tempC<80 && std::isfinite(w.windDirDeg)) {
+                out<<'['<<std::lround(w.windDirDeg)%360<<','<<std::lround(w.windSpeedKt)<<','<<std::lround(w.tempC)<<']';
+            } else out<<"null";
+        };
+        out<<"{\"stamp\":\""<<stamp<<"\",\"wind\":[";
+        for (size_t i=0;i<winds.size();++i) {
+            out<<(i?",[":"[");
+            for (int ft:levels) {wind(winds[i],ft); out<<',';}
+            // Upper-air levels for the estimated high-wind axis.
+            for (int ft:{24000,30000,34000,39000,45000}) {wind(winds[i],ft); if(ft!=45000) out<<',';}
+            out<<']';
+        }
+        out<<"],\"profile\":[";
+        for (size_t i=0;i<profile.size();++i) {
+            out<<(i?",[":"[");
+            for (int ft=5000;ft<=50000;ft+=5000) {if(ft!=5000) out<<','; wind(profile[i],ft);}
+            out<<']';
+        }
+        out<<']';
+    }
+
+    // Separate lock: decoding extra fields must not hold up flight-planning wind queries.
+    static std::mutex fieldMutex;
+    std::lock_guard<std::mutex> guard(fieldMutex);
+    struct Cached {std::string file; long long mtime=0; int altitude=0; charts::Field grid;};
+    static std::map<std::string,Cached> cache;
+    const auto prefix=plugin->xplanePath()+"/Output/real weather/GRIB-"+stamp+"-ZULU-";
+    auto field=[&](std::string name,int cat,int param,int surface,int ft=0)->const charts::Field& {
+        auto& item=cache[name];
+        auto path=prefix+name+".grib";
+        auto mt=gribFileMtime(path);
+        if (item.file!=path || item.mtime!=mt || item.altitude!=ft || (mt && item.grid.data.empty())) {
+            auto grid=mt ? charts::loadField(path,cat,param,surface,ft?pressureHpaAtAltFt(ft):0) : charts::Field{};
+            item={path,mt,ft,std::move(grid)};
+        }
+        return item.grid;
+    };
+    auto& ground=field("srfc",3,5,1);
+    auto& trop=field("trop-v2",3,5,7);
+    auto& edr=field("turb-v2",19,30,100,cruise);
+    auto& cover=field("cbcv-v2",6,25,10);
+    auto& base=field("cbbs-v2",3,3,11);
+    auto& top=field("cbtp-v2",3,3,12);
+    out<<",\"turbHpa\":"<<edr.pressure<<",\"cbAvailable\":"<<(!cover.data.empty()?"true":"false")<<",\"heights\":[";
+    for (size_t i=0;i<profile.size();++i) {
+        p=profile[i];
+        out<<(i?",[":"[");
+        number(std::round(ground.at(p.lat,p.lon,true)/.3048));
+        out<<',';
+        number(std::round(trop.at(p.lat,p.lon,true)/.3048));
+        out<<']';
+    }
+    out<<"],\"hazards\":[";
+    for (size_t i=0;i<hazards.size();++i) {
+        p=hazards[i];
+        out<<(i?",[":"[");
+        double t=edr.at(p.lat,p.lon), c=cover.at(p.lat,p.lon);
+        number(t>=0 && t<5?t:NAN);
+        if (c>0 && c<=1) {
+            out<<','; number(c);
+            double lo=base.at(p.lat,p.lon), hi=top.at(p.lat,p.lon);
+            if (lo>=0 && hi>lo && hi<25000) out<<','<<std::lround(lo/.3048)<<','<<std::lround(hi/.3048);
+        }
+        out<<']';
+    }
+    out<<"]}";
+    return out.str();
 }
 #else
 struct GribWeatherInfo { double windDirDeg = 0, windSpeedKt = 0, tempC = 0, isaDevC = 0; bool valid = false; };
@@ -541,6 +766,11 @@ std::string HttpServer::loadStaticFile(const std::string& relPath) {
     // Sanitise: prevent directory traversal
     std::string safe = relPath;
     if (safe.find("..") != std::string::npos) return "";
+#ifdef _WIN32
+    // Do not serve any DLLs left by older installations.
+    const auto end = safe.find_last_not_of(" .");
+    if (end != std::string::npos && end >= 3 && _strnicmp(safe.c_str()+end-3,".dll",4)==0) return "";
+#endif
     if (safe.empty() || safe == "/") safe = "/index.html";
 
     std::string fullPath = webRoot_ + safe;
@@ -568,6 +798,7 @@ std::string HttpServer::buildHttpResponse(int code, const std::string& body,
     if (code == 400) status = "400 Bad Request";
     else if (code == 404) status = "404 Not Found";
     else if (code == 405) status = "405 Method Not Allowed";
+    else if (code == 409) status = "409 Conflict";
     else if (code == 500) status = "500 Internal Server Error";
 
     char header[512];
@@ -584,9 +815,47 @@ std::string HttpServer::buildHttpResponse(int code, const std::string& body,
     return std::string(header) + body;
 }
 
+static std::string downloadWeather(std::string ids) {
+#ifdef _WIN32
+    struct Handle {
+        HINTERNET h;
+        ~Handle() { if (h) WinHttpCloseHandle(h); }
+    };
+    Handle session{WinHttpOpen(L"FlightMap-XPlane/1.0", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
+                               nullptr, nullptr, 0)};
+    if (!session.h || !WinHttpSetTimeouts(session.h, 3000, 3000, 3000, 5000)) return {};
+    Handle host{WinHttpConnect(session.h,L"aviationweather.gov",INTERNET_DEFAULT_HTTPS_PORT,0)};
+    if (!host.h) return {};
+    std::wstring path = ids.empty() ? L"/api/data/isigmet?format=json" : L"/api/data/taf?ids=" + std::wstring(ids.begin(),ids.end()) + L"&format=json";
+    Handle req{WinHttpOpenRequest(host.h,L"GET",path.c_str(),nullptr,nullptr,nullptr,WINHTTP_FLAG_SECURE)};
+    if (!req.h || !WinHttpSendRequest(req.h,nullptr,0,nullptr,0,0,0) ||
+        !WinHttpReceiveResponse(req.h,nullptr)) return {};
+    DWORD status = 0, size = sizeof(status);
+    if (!WinHttpQueryHeaders(req.h,WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
+                             nullptr,&status,&size,nullptr)) return {};
+    if (status == 204) return "[]";
+    if (status != 200) return {};
+    std::string data;
+    char buf[8192];
+    DWORD n;
+    while (data.size() < 4*1024*1024 && WinHttpReadData(req.h,buf,sizeof(buf),&n)) {
+        if (!n) return data;
+        data.append(buf,n);
+    }
+#endif
+    return {};
+}
+
 std::string HttpServer::handleRequest(const std::string& method,
                                        const std::string& path,
-                                       const std::string& body) {
+                                       const std::string& body,
+                                       const std::string& mapHost) {
+    // Keep old bookmarks, cached web clients and previously exported XPN links working.
+    if (path.find("/api/simbrief/") == 0 || path.find("/api/simbrief_intercept") == 0)
+        return handleRequest(method, "/api/rayleighbrief" + path.substr(sizeof("/api/simbrief") - 1), body);
+    if (path.find("/api/export_simbrief") == 0)
+        return handleRequest(method, "/api/export_rayleighbrief" + path.substr(sizeof("/api/export_simbrief") - 1), body);
+
     // CORS preflight
     if (method == "OPTIONS") {
         return "HTTP/1.1 204 No Content\r\n"
@@ -596,27 +865,268 @@ std::string HttpServer::handleRequest(const std::string& method,
                "Content-Length: 0\r\n\r\n";
     }
 
+    if (path.rfind("/api/takeoff/", 0) == 0 || path.rfind("/api/landing/", 0) == 0) {
+        if (method != "POST" || body.size() > 8192)
+            return buildHttpResponse(400, R"({"error":"Invalid performance request"})", "application/json");
+        takeoff::Fields fields;
+        std::istringstream form(body);
+        std::string pair;
+        while (std::getline(form, pair, '&')) {
+            const auto eq = pair.find('=');
+            if (eq != std::string::npos)
+                fields[urlDecodeStr(pair.substr(0,eq))] = urlDecodeStr(pair.substr(eq+1));
+        }
+        const auto json = takeoff::request(webRoot_, path.substr(path.rfind("/api/landing/",0)==0
+            ? sizeof("/api/")-1 : sizeof("/api/takeoff/")-1), fields);
+        return buildHttpResponse(200, json, "application/json");
+    }
+
+    // OpenFreeMap proxy/cache routes (handled on worker threads)
+    if (mapCache_) {
+        int mcCode = 200;
+        std::string mcType, mcBody;
+        if (mapCache_->route(method, path, mcCode, mcType, mcBody, mapHost)) {
+            return buildHttpResponse(mcCode, mcBody, mcType);
+        }
+    }
+
+    if (path.find("/api/taf?") == 0 && method == "GET") {
+        const auto ids = getQueryParam(path,"ids");
+        // One batch for up to ten nearby airports during alternate selection.
+        if (ids.empty() || ids.size()>49 || (ids.size()+1)%5!=0)
+            return buildHttpResponse(400,"{}","application/json");
+        for (size_t i=0;i<ids.size();++i)
+            if (i%5==4 ? ids[i]!=',' : !(ids[i]>='A' && ids[i]<='Z'))
+                return buildHttpResponse(400,"{}","application/json");
+        using namespace std::chrono;
+        const auto now = steady_clock::now();
+        if (tafJob_.valid() && tafJob_.wait_for(seconds(0)) == std::future_status::ready)
+            tafResult_ = tafJob_.get();
+        if (!tafJob_.valid() && (tafIds_.empty() || now-tafStarted_ >=
+            (ids==tafIds_ && !tafResult_.empty() ? seconds(600) : seconds(2)))) {
+            tafIds_=ids;
+            tafStarted_=now;
+            tafResult_.clear();
+            tafJob_=std::async(std::launch::async,downloadWeather,ids);
+        }
+        if (tafJob_.valid() || ids!=tafIds_)
+            return buildHttpResponse(200,R"({"pending":true})","application/json");
+        return tafResult_.empty() ? buildHttpResponse(500,"{}","application/json")
+                                  : buildHttpResponse(200,tafResult_,"application/json");
+    }
+
+    if (path == "/api/sigmets" && method == "GET") {
+        using namespace std::chrono;
+        const auto now = steady_clock::now();
+        if (sigJob_.valid() && sigJob_.wait_for(seconds(0)) == std::future_status::ready) {
+            sigResult_ = sigJob_.get();
+            sigNext_ = now + seconds(sigResult_.empty() ? 60 : 300);
+        }
+        if (!sigJob_.valid() && now >= sigNext_)
+            sigJob_ = std::async(std::launch::async, downloadWeather, std::string{});
+        if (sigJob_.valid()) return buildHttpResponse(200,R"({"pending":true})","application/json");
+        return sigResult_.empty() ? buildHttpResponse(500,"{}","application/json")
+                                  : buildHttpResponse(200,sigResult_,"application/json");
+    }
+
+    if ((path == "/api/briefing/weather" || path == "/api/route/weather") && method == "POST") {
+#ifdef _WIN32
+        auto json = path == "/api/route/weather" ? routeWeather(Plugin::instance(), body)
+                                                  : chartWeather(Plugin::instance(), body);
+        return buildHttpResponse(json.empty()?400:200,json.empty()?"{}":json,"application/json");
+#else
+        return buildHttpResponse(200,"{}","application/json");
+#endif
+    }
+
+    if (path == "/api/briefing/route" && method == "POST") {
+        const auto& db=NavDataService::instance().briefing();
+        std::istringstream input(body);
+        BriefingData::Point prev{},p{};
+        std::string id;
+        int type,count=0;
+        std::ostringstream out;
+        out << '[';
+        while (input >> p.lat >> p.lon >> type >> id) {
+            if (++count>1024 || std::abs(p.lat)>90 || std::abs(p.lon)>180 || id.size()>64)
+                return buildHttpResponse(400,"[]","application/json");
+            if (count>1) out << ',';
+            auto leg=db.leg(count==1?p:prev,p);
+            prev=p;
+            out << "{\"mora\":" << leg.mora;
+            if (leg.zone) out << ",\"fir\":\"" << jsonEscapeStr(leg.zone->code) << "\"";
+            if (const auto* fix=db.lookup(id,p,type)) {
+                out << ",\"region\":\"" << jsonEscapeStr(fix->region) << "\"";
+                if (fix->frequency) out << ",\"frequency\":" << fix->frequency;
+            }
+            out << ",\"entries\":[";
+            bool comma=false;
+            for (const auto& entry:leg.entries) {
+                if (comma) out << ',';
+                comma=true;
+                out << "{\"code\":\"" << jsonEscapeStr(entry.zone->code)
+                    << "\",\"name\":\"" << jsonEscapeStr(entry.zone->name)
+                    << "\",\"lat\":" << std::to_string(entry.p.lat)
+                    << ",\"lon\":" << std::to_string(entry.p.lon)
+                    << ",\"fraction\":" << entry.fraction << '}';
+            }
+            out << "]}";
+        }
+        out << ']';
+        return buildHttpResponse(200,out.str(),"application/json");
+    }
+
+    if (path == "/api/briefing/snapshot" && method == "POST") {
+        const bool ok = briefings_->stage(body);
+        return buildHttpResponse(ok ? 200 : 400, ok ? R"({"success":true})" : R"({"success":false})", "application/json");
+    }
+    const std::string chartPrefix="/api/rayleighbrief/images/";
+    if (path.find(chartPrefix)==0) {
+        const auto name=path.substr(0,path.find('?')).substr(chartPrefix.size());
+        if (method=="GET") {
+            const auto bytes = briefings_->image(name);
+            return buildHttpResponse(bytes.empty()?404:200,bytes,"image/png");
+        }
+        const bool saved = method=="POST" && briefings_->saveImage(name,body);
+        return buildHttpResponse(saved?200:400,"{}","application/json");
+    }
+
+    if ((path == "/api/magvar" || path == "/api/terrain") && method == "POST") {
+        std::vector<std::pair<double, double>> points;
+        std::istringstream input(body);
+        double lat, lon;
+        while (input >> lat >> lon) {
+            if (points.size() >= 256 || !(std::abs(lat) <= 90 && std::abs(lon) <= 180))
+                return buildHttpResponse(400, "[]", "application/json");
+            points.emplace_back(lat, lon);
+        }
+        std::string json = "[";
+        if (auto* plugin = Plugin::instance()) {
+            for (float v : plugin->sceneryValues(points,path=="/api/terrain")) {
+                if (json.size() > 1) json += ",";
+                json += std::isfinite(v) ? std::to_string(v) : "null";
+            }
+        }
+        return buildHttpResponse(200, json + "]", "application/json");
+    }
+
     // API: /api/ping — diagnostic health check
     if (path.find("/api/ping") == 0) {
         std::string resp = bridge_->handleRequest("{\"action\":\"getCycle\",\"params\":{}}");
         return buildHttpResponse(200, resp, "application/json");
     }
 
-    // API: /api/settings — shared web UI / fuel planning parameters (stored next to plugin)
-    if (path.find("/api/settings") == 0) {
+    // API: /api/rayleighbrief_intercept?enabled=0|1 — toggle RayleighBrief request interception
+    if (path.find("/api/rayleighbrief_intercept") == 0) {
         auto* plugin = Plugin::instance();
-        std::string settingsFile = plugin ? (plugin->pluginPath() + "/../web_settings.json") : "";
-        if (method == "POST") {
-            if (settingsFile.empty() || body.empty() || body.size() > 65536 ||
-                body.front() != '{' || body.back() != '}') {
-                return buildHttpResponse(400, "{\"success\":false,\"error\":\"invalid settings payload\"}", "application/json");
-            }
-            writeAllFile(settingsFile, body);
-            return buildHttpResponse(200, "{\"success\":true}", "application/json");
+        std::string en = getQueryParam(path, "enabled");
+        if (!en.empty() && plugin) {
+            bool want = (en == "1" || en == "true" || en == "on");
+            plugin->setRayleighBriefInterceptEnabled(want);
         }
-        std::string content = settingsFile.empty() ? "" : readAllFile(settingsFile);
-        if (content.empty()) content = "{}";
-        return buildHttpResponse(200, content, "application/json");
+        bool cur = plugin ? plugin->rayleighBriefInterceptEnabled() : false;
+        std::string json = std::string("{\"success\":true,\"enabled\":") + (cur ? "true" : "false") + "}";
+        return buildHttpResponse(200, json, "application/json");
+    }
+
+    const std::string xpnPrefix = "/api/rayleighbrief/fms/";
+    const std::string pdfPrefix = "/api/rayleighbrief/pdf/";
+    if (method == "GET" && (path.find(xpnPrefix)==0 || path.find(pdfPrefix)==0)) {
+        const bool pdfOnly = path.find(pdfPrefix)==0;
+        const auto name = path.substr(0,path.find('?')).substr(pdfOnly ? pdfPrefix.size() : xpnPrefix.size());
+        const bool pdf = briefingPdf::validName(name);
+        if (!pdf && pdfOnly) return buildHttpResponse(404,"No such PDF","text/plain");
+        const auto data = briefings_->download(name);
+        if (data.empty()) return buildHttpResponse(404,"No such plan","text/plain");
+        auto response = buildHttpResponse(200,data,pdf ? "application/pdf" : "application/octet-stream");
+        if (pdf) response.insert(response.find("\r\n\r\n"),
+            "\r\nX-Content-Type-Options: nosniff\r\nContent-Disposition: attachment; filename=\"" + name + "\"");
+        return response;
+    }
+
+    // API: /api/rayleighbrief/ofp.xml|ofp.json (and RayleighBrief fetcher path) — serve latest generated RayleighBrief OFP
+    if ((path.find("/api/rayleighbrief/ofp.xml") == 0 ||
+         path.find("/api/rayleighbrief/ofp.json") == 0 ||
+         path.find("/api/xml.fetcher.php") == 0) && method == "GET") {
+        bool wantJson = path.find("/api/rayleighbrief/ofp.json") == 0;
+        if (!wantJson) {
+            std::string jsonParam = getQueryParam(path, "json");
+            wantJson = (jsonParam == "1" || jsonParam == "true");
+        }
+        auto xml = briefings_->latestXml();
+        if (xml.empty())
+            return buildHttpResponse(404, R"({"success":false,"error":"no RayleighBrief XML available"})", "application/json");
+        if (wantJson) {
+            std::string json;
+            if (!rayleighBriefXmlToJson(xml, json)) {
+                return buildHttpResponse(500, "{\"success\":false,\"error\":\"failed to convert RayleighBrief XML\"}", "application/json");
+            }
+            return buildHttpResponse(200, json, "application/json; charset=utf-8");
+        }
+        return buildHttpResponse(200, xml, "application/xml; charset=utf-8");
+    }
+
+    if (method=="GET" && path.find("/api/plan/preview?")==0) {
+        const auto pdf = getQueryParam(path,"file");
+        const auto part = getQueryParam(path,"part");
+        if (pdf.empty() || pdf != planPdf_) return buildHttpResponse(404,"","text/plain");
+        const auto bytes = briefings_->preview(pdf,part);
+        return buildHttpResponse(bytes.empty()?404:200,bytes,
+            part=="xml" ? "application/xml; charset=utf-8" : part=="pdf" ? "application/pdf" : "image/png");
+    }
+
+    // A lightweight revision check keeps idle clients from repeatedly fetching the route.
+    if (path=="/api/plan/status")
+        return buildHttpResponse(200,std::to_string(planRevision_),"application/json");
+    if (path=="/api/settings" || path.find("/api/settings?")==0 || path=="/api/plan/state") {
+        auto* plugin = Plugin::instance();
+        const std::string file = plugin ? plugin->pluginPath()+"/../web_settings.json" : "";
+        if (method=="GET") {
+            auto data = file.empty() ? "" : readAllFile(file);
+            if (data.empty()) data = "{}";
+            if (path=="/api/plan/state")
+                data = "{\"revision\":"+std::to_string(planRevision_)+",\"pdf\":\""+
+                    jsonEscapeStr(planPdf_)+"\",\"data\":"+data+"}";
+            return buildHttpResponse(200,data,"application/json");
+        }
+        if (method!="POST") return buildHttpResponse(405,"","text/plain");
+        if (getQueryParam(path,"base")!=std::to_string(planRevision_))
+            return buildHttpResponse(409,R"({"error":"Plan changed"})","application/json");
+
+        // A generation contains a UTF-8 JSON prefix followed by the existing binary
+        // briefing frames. Validate both before publishing either to another device.
+        const auto length = getQueryParam(path,"size");
+        size_t size = 0;
+        auto parsed = std::from_chars(length.data(),length.data()+length.size(),size);
+        if (parsed.ec!=std::errc{} || parsed.ptr!=length.data()+length.size() ||
+            !size || size>4*1024*1024 || size>body.size() || body[0]!='{' || body[size-1]!='}')
+            return buildHttpResponse(400,R"({"error":"Invalid settings"})","application/json");
+
+        const auto expected = getQueryParam(path,"pdf");
+        bool writeFailed = false;
+        auto commit = [&](const std::string& pdf) {
+            if (expected!=pdf || file.empty()) return false;
+            const auto temp = file+".tmp";
+            std::ofstream stream(temp,std::ios::binary|std::ios::trunc);
+            stream.write(body.data(),size);
+            stream.close();
+            std::error_code ec;
+            if (stream) std::filesystem::rename(temp,file,ec);
+            if (!stream || ec) {
+                writeFailed = true;
+                std::filesystem::remove(temp,ec);
+                return false;
+            }
+            planPdf_ = pdf;
+            ++planRevision_;
+            return true;
+        };
+        const bool reset = getQueryParam(path,"reset")=="1";
+        const bool ok = size<body.size() ? briefings_->stage(body.substr(size),commit)
+                                         : commit(reset ? std::string{} : planPdf_);
+        if (!ok) return buildHttpResponse(writeFailed?500:400,R"({"error":"Cannot publish plan"})","application/json");
+        if (reset) briefings_->clearCurrent();
+        return buildHttpResponse(200,"{\"revision\":"+std::to_string(planRevision_)+"}","application/json");
     }
 
     // API: /api/aircraft — current aircraft position
@@ -624,14 +1134,46 @@ std::string HttpServer::handleRequest(const std::string& method,
         auto* plugin = Plugin::instance();
         char json[384];
         std::snprintf(json, sizeof(json),
-            "{\"lat\":%.6f,\"lon\":%.6f,\"heading\":%.2f,\"speed\":%.1f,\"altitude\":%.1f,\"sim_time\":%.1f,\"flight_time\":%.1f}",
+            "{\"lat\":%.6f,\"lon\":%.6f,\"heading\":%.2f,\"speed\":%.1f,\"altitude\":%.1f,\"sim_time\":%.1f,\"flight_time\":%.1f,"
+            "\"zulu_time\":%.1f,\"on_ground\":%d,\"beacon\":%d}",
             plugin ? plugin->acLat_ : 0.0,
             plugin ? plugin->acLon_ : 0.0,
             plugin ? plugin->acHeading_ : 0.0,
             plugin ? (double)plugin->acSpeed_ : 0.0,
             plugin ? (double)plugin->acAlt_ : 0.0,
             plugin ? plugin->simLocalTimeSec_ : 0.0,
-            plugin ? plugin->simFlightTimeSec_ : 0.0);
+            plugin ? plugin->simFlightTimeSec_ : 0.0,
+            plugin ? plugin->simZuluTimeSec_.load() : -1.0,
+            plugin ? plugin->acOnGround_.load() : -1,
+            plugin ? plugin->beaconOn() : -1);
+        return buildHttpResponse(200, json, "application/json");
+    }
+
+    // API: /api/traffic — other aircraft from X-Plane TCAS target datarefs
+    if (path.find("/api/traffic") == 0 && method == "GET") {
+        auto* plugin = Plugin::instance();
+        std::string json = "{\"success\":true,\"targets\":[";
+        if (plugin) {
+            auto targets = plugin->getTrafficSnapshot();
+            for (size_t i = 0; i < targets.size(); ++i) {
+                const auto& tr = targets[i];
+                if (i) json += ",";
+                std::string callsign = jsonEscapeStr(tr.callsign);
+                std::string icaoType = jsonEscapeStr(tr.icaoType);
+                char vertical[48] = "null";
+                if (tr.hasVerticalSpeed) std::snprintf(vertical, sizeof(vertical), "%.0f", tr.verticalFpm);
+                char item[512];
+                std::snprintf(item, sizeof(item),
+                    "{\"callsign\":\"%s\",\"type\":\"%s\",\"lat\":%.6f,\"lon\":%.6f,"
+                    "\"alt\":%.0f,\"heading\":%.1f,\"speed\":%.1f,\"mode_s\":%d,"
+                    "\"relative_ft\":%.0f,\"distance_nm\":%.3f,\"vertical_fpm\":%s}",
+                    callsign.c_str(), icaoType.c_str(),
+                    tr.lat, tr.lon, tr.altFt, (double)tr.headingDeg, (double)tr.speedKt, tr.modeSCode,
+                    tr.relativeFt, tr.distanceNm, vertical);
+                json += item;
+            }
+        }
+        json += "]}";
         return buildHttpResponse(200, json, "application/json");
     }
 
@@ -690,7 +1232,8 @@ std::string HttpServer::handleRequest(const std::string& method,
         }
 
         Plugin::WindInfo wind;
-        bool usedGrib = false;
+        bool usedGrib = false, inGrid = false;
+        std::string stamp;
         if (altitudeFt > 0.0) {
             GribWeatherInfo gw;
             if (queryGribWeather(Plugin::instance(), lat, lon, altitudeFt, gw)) {
@@ -700,6 +1243,10 @@ std::string HttpServer::handleRequest(const std::string& method,
                 wind.isaDevC = gw.isaDevC;
                 wind.valid = gw.valid;
                 usedGrib = true;
+#ifdef _WIN32
+                inGrid = gw.inGrid;
+                stamp = gw.stamp;
+#endif
             }
         }
         if (!usedGrib) {
@@ -709,10 +1256,12 @@ std::string HttpServer::handleRequest(const std::string& method,
         }
         char json[384];
         std::snprintf(json, sizeof(json),
-            "{\"success\":true,\"valid\":%s,\"wind_dir\":%.2f,\"wind_speed_kt\":%.2f,\"temp_c\":%.2f,\"isa_dev_c\":%.2f}",
+            "{\"success\":true,\"valid\":%s,\"wind_dir\":%.2f,\"wind_speed_kt\":%.2f,\"temp_c\":%.2f,\"isa_dev_c\":%.2f",
             wind.valid ? "true" : "false", wind.windDirDeg, wind.windSpeedKt,
             wind.tempC, wind.isaDevC);
-        return buildHttpResponse(200, json, "application/json");
+        const std::string result = std::string(json) +
+            ",\"in_grid\":" + (inGrid ? "true" : "false") + ",\"grib_time\":\"" + jsonEscapeStr(stamp) + "\"" + ",\"metar\":\"" + jsonEscapeStr(wind.metar) + "\"}";
+        return buildHttpResponse(200, result, "application/json");
     }
 
     // API: /api/fms_list — list .fms files in X-Plane Output/FMS plans
@@ -768,6 +1317,11 @@ std::string HttpServer::handleRequest(const std::string& method,
     }
 
     // API: /api/route
+    if (path == "/api/route/resolve" && method == "POST") {
+        if (body.empty() || body.size() > 16384) return buildHttpResponse(400, "{}", "application/json");
+        return buildHttpResponse(200, bridge_->handleRequest(
+            "{\"action\":\"findRoute\",\"params\":" + body + "}"), "application/json");
+    }
     if (path.find("/api/route") == 0 && method == "GET") {
         // Extract query params from path ("/api/route?dep=...&arr=...")
         auto extract = [&](const std::string& key) -> std::string {
@@ -786,6 +1340,7 @@ std::string HttpServer::handleRequest(const std::string& method,
         json += "\"rwy_dep\":\"" + extract("rwy_dep") + "\",";
         json += "\"route_type\":\"" + extract("route_type") + "\",";
         json += "\"rwy_arr\":\"" + extract("rwy_arr") + "\",";
+        if (extract("alternatives") == "1") json += "\"alternatives\":\"1\",";
         std::string app = extract("app");
         if (!app.empty()) json += "\"app\":\"" + app + "\",";
         std::string appTrans = extract("app_trans");
@@ -797,6 +1352,92 @@ std::string HttpServer::handleRequest(const std::string& method,
         return buildHttpResponse(200, resp, "application/json");
     }
 
+    // API: /api/alternate_route?from=<arr>&alt=<alt>&rwy=<arrival runway>&app=<approach>&route_type=high
+    if (path.find("/api/alternate_route") == 0 && method == "GET") {
+        auto extract = [&](const std::string& key) -> std::string {
+            auto pos = path.find(key + "=");
+            if (pos == std::string::npos) return "";
+            pos += key.size() + 1;
+            auto end = path.find("&", pos);
+            return urlDecodeStr(path.substr(pos, end == std::string::npos ? std::string::npos : end - pos));
+        };
+        AlternateRouteParams params;
+        params.from = extract("from");
+        params.alternate = extract("alt");
+        params.runway = extract("rwy");
+        std::istringstream allowed(extract("allowed"));
+        for (std::string end; std::getline(allowed,end,','); )
+            if (!end.empty()) params.allowedRunways.push_back(end);
+        params.approach = extract("app");
+        params.routeType = extract("route_type");
+        if (params.routeType.empty()) params.routeType = "high";
+        auto& nav = NavDataService::instance();
+        AlternateRouteResult res;
+        std::string err;
+        if (!nav.buildAlternateRoute(params, res, err)) {
+            std::string json = "{\"success\":false,\"error\":\"" + jsonEscapeStr(err) + "\"}";
+            return buildHttpResponse(200, json, "application/json; charset=utf-8");
+        }
+        std::string json = "{\"success\":true";
+        json += ",\"from\":\"" + jsonEscapeStr(res.from) + "\"";
+        json += ",\"alternate\":\"" + jsonEscapeStr(res.alternate) + "\"";
+        json += ",\"missed_runway\":\"" + jsonEscapeStr(res.missedRunway) + "\"";
+        json += ",\"missed_approach\":\"" + jsonEscapeStr(res.missedApproach) + "\"";
+        json += ",\"alternate_runway\":\"" + jsonEscapeStr(res.alternateRunway) + "\"";
+        json += ",\"alternate_approach\":\"" + jsonEscapeStr(res.alternateApproach) + "\"";
+        json += ",\"alternate_star\":\"" + jsonEscapeStr(res.alternateStar) + "\"";
+        json += std::string(",\"connected\":") + (res.connected ? "true" : "false");
+        char distBuf[64];
+        std::snprintf(distBuf, sizeof(distBuf), "%.1f", res.distanceNm);
+        json += ",\"distance_nm\":" + std::string(distBuf);
+        json += ",\"waypoints\":[";
+        for (size_t i = 0; i < res.waypoints.size(); ++i) {
+            const auto& wp = res.waypoints[i];
+            if (i) json += ",";
+            char item[512];
+            std::snprintf(item, sizeof(item),
+                "{\"type\":\"%s\",\"name\":\"%s\",\"airway\":\"%s\",\"lat\":%.6f,\"lon\":%.6f,\"section\":\"%s\","
+                "\"minFt\":%d,\"maxFt\":%d,\"minKt\":%d,\"maxKt\":%d}",
+                jsonEscapeStr(wp.type).c_str(), jsonEscapeStr(wp.name).c_str(), jsonEscapeStr(wp.airway).c_str(),
+                wp.lat, wp.lon, jsonEscapeStr(wp.section).c_str(),
+                wp.limits.minFt,wp.limits.maxFt,wp.limits.minKt,wp.limits.maxKt);
+            json += item;
+        }
+        json += "]}";
+        return buildHttpResponse(200, json, "application/json; charset=utf-8");
+    }
+
+    // Zibo loads a fixed filename from the simulator's FMS plans directory.
+    if (path == "/api/export_zibo" && method == "POST") {
+        if (body.size() > 4 * 1024 * 1024 || body.find("<OFP>") == std::string::npos ||
+            body.find("</OFP>") == std::string::npos) {
+            return buildHttpResponse(400, R"({"success":false,"error":"Invalid OFP"})", "application/json");
+        }
+        const auto dir = NavDataService::instance().fmsOutputPath();
+        std::error_code ec;
+        if (!dir.empty() && dir != ".") std::filesystem::create_directories(dir, ec);
+        if (dir.empty() || dir == "." || ec)
+            return buildHttpResponse(500, R"({"success":false,"error":"FMS plans unavailable"})", "application/json");
+        const auto file = dir + "/b738x.xml";
+        std::ofstream out(file, std::ios::binary);
+        out << body;
+        out.close();
+        if (!out.good())
+            return buildHttpResponse(500, R"({"success":false,"error":"Cannot write b738x.xml"})", "application/json");
+        return buildHttpResponse(200, "{\"success\":true,\"path\":\"" + jsonEscapeStr(file) + "\"}", "application/json");
+    }
+
+    // Manual documents stay independent of the locked plan used by the aircraft.
+    if (path.find("/api/export_pdf?")==0 && method=="POST") {
+        auto* plugin = Plugin::instance();
+        const auto dir = plugin ? plugin->pluginPath()+"/../FilghtMapBriefing" : "FilghtMapBriefing";
+        const auto name = getQueryParam(path,"file");
+        if (!briefingPdf::save(dir,name,body,true))
+            return buildHttpResponse(400,R"({"success":false,"error":"Cannot save PDF"})","application/json");
+        return buildHttpResponse(200,"{\"success\":true,\"path\":\""+
+            jsonEscapeStr(briefingPdf::path(dir,name,true))+"\"}","application/json");
+    }
+
     // API: /api/export_fms
     if (path.find("/api/export_fms") == 0 && method == "POST") {
         // Parse JSON body to extract params
@@ -805,40 +1446,57 @@ std::string HttpServer::handleRequest(const std::string& method,
         return buildHttpResponse(200, resp, "application/json");
     }
 
-    // API: /api/tile_download?continent=asia&zoom=13
+    // Explicit XML export for older clients. Browser previews use /briefing/snapshot.
+    if (path.find("/api/export_rayleighbrief") == 0 && method == "POST") {
+        if (!briefings_->exportPlan(body,getQueryParam(path,"xml_size")))
+            return buildHttpResponse(400,R"({"success":false,"error":"Cannot save OFP"})","application/json");
+        auto* plugin = Plugin::instance();
+        const auto dir = plugin ? plugin->pluginPath()+"/../FilghtMapBriefing" : "FilghtMapBriefing";
+        return buildHttpResponse(200,"{\"success\":true,\"file\":\"ofp.xml\",\"path\":\"" +
+            jsonEscapeStr(dir + "/ofp.xml") + "\"}","application/json");
+    }
+
+    // API: /api/tile_download?mode=world|province&zoom=N&lonMin=..&latMin=..&lonMax=..&latMax=..
+    // Downloads OpenFreeMap vector tiles into res/webmap/assets/tiles (original folder).
     if (path.find("/api/tile_download") == 0 && method == "GET") {
 #ifdef _WIN32
+        std::string mode = getQueryParam(path, "mode");
+        if (mode.empty()) mode = "province";
         int zoom = std::atoi(getQueryParam(path, "zoom").c_str());
-        if (zoom < 1) zoom = 13;
-        if (zoom > 13) zoom = 13;
+        int minZoom = std::atoi(getQueryParam(path, "minzoom").c_str());
         double lonMin = 0, latMin = 0, lonMax = 0, latMax = 0;
-        std::string sLonMin = getQueryParam(path, "lonMin");
-        std::string sLatMin = getQueryParam(path, "latMin");
-        std::string sLonMax = getQueryParam(path, "lonMax");
-        std::string sLatMax = getQueryParam(path, "latMax");
-        if (!sLonMin.empty() && !sLatMin.empty() && !sLonMax.empty() && !sLatMax.empty()) {
+        if (mode == "world") {
+            // World z1-4 is split into two user-initiated batches so every
+            // download stays below OpenFreeMap's 50 MB limit.
+            int batch = std::atoi(getQueryParam(path, "batch").c_str());
+            if (batch < 1 || batch > 2) batch = 1;
+            lonMin = -180.0; latMin = -85.05112878;
+            lonMax = 180.0; latMax = 85.05112878;
+            if (batch == 1) {
+                minZoom = 1;
+                zoom = 3;   // z1-3 (~33 MB)
+            } else {
+                minZoom = 4;
+                zoom = 4;   // z4 (~23 MB)
+            }
+        } else {
+            std::string sLonMin = getQueryParam(path, "lonMin");
+            std::string sLatMin = getQueryParam(path, "latMin");
+            std::string sLonMax = getQueryParam(path, "lonMax");
+            std::string sLatMax = getQueryParam(path, "latMax");
+            if (sLonMin.empty() || sLatMin.empty() || sLonMax.empty() || sLatMax.empty()) {
+                return buildHttpResponse(400, "{\"success\":false,\"error\":\"missing bbox\"}", "application/json");
+            }
             lonMin = std::atof(sLonMin.c_str());
             latMin = std::atof(sLatMin.c_str());
             lonMax = std::atof(sLonMax.c_str());
             latMax = std::atof(sLatMax.c_str());
-        } else {
-            std::string continent = getQueryParam(path, "continent");
-            struct Box { double lonMin, latMin, lonMax, latMax; };
-            std::map<std::string, Box> boxes = {
-                {"asia", {25, -10, 180, 75}},
-                {"europe", {-25, 34, 60, 72}},
-                {"northAmerica", {-170, 7, -50, 75}},
-                {"southAmerica", {-82, -56, -34, 13}},
-                {"africa", {-20, -35, 55, 38}},
-                {"oceania", {110, -50, 180, 0}}
-            };
-            auto bit = boxes.find(continent);
-            if (bit == boxes.end()) {
-                return buildHttpResponse(400, "{\"success\":false,\"error\":\"unknown continent or missing bbox\"}", "application/json");
-            }
-            lonMin = bit->second.lonMin; latMin = bit->second.latMin;
-            lonMax = bit->second.lonMax; latMax = bit->second.latMax;
+            if (zoom < 1) zoom = 8;
+            if (zoom > 14) zoom = 14;
         }
+        if (minZoom < 1) minZoom = 1;
+        if (minZoom > 14) minZoom = 14;
+        if (minZoom > zoom) minZoom = zoom;
         if (lonMin >= lonMax || latMin >= latMax ||
             lonMin < -180 || lonMax > 180 || latMin < -90 || latMax > 90) {
             return buildHttpResponse(400, "{\"success\":false,\"error\":\"invalid bbox\"}", "application/json");
@@ -846,9 +1504,14 @@ std::string HttpServer::handleRequest(const std::string& method,
         auto* plugin = Plugin::instance();
         std::string pluginDir = plugin ? plugin->pluginPath() : ".";
         std::string toolsWin = toWinPath(pluginDir + "/../tools");
-        std::string psScript = toolsWin + "\\download_tiles.ps1";
-        if (GetFileAttributesA(psScript.c_str()) == INVALID_FILE_ATTRIBUTES) {
-            return buildHttpResponse(500, "{\"success\":false,\"error\":\"tools/download_tiles.ps1 not found\"}", "application/json");
+        std::string script = toolsWin + "\\download_ofm_tiles.js";
+        if (GetFileAttributesA(script.c_str()) == INVALID_FILE_ATTRIBUTES) {
+            return buildHttpResponse(500, "{\"success\":false,\"error\":\"tools/download_ofm_tiles.js not found\"}", "application/json");
+        }
+        std::string outWin = toWinPath(webRoot_ + "/assets/tiles");
+        std::string userAgent = mapCache_ ? mapCache_->userAgent() : "user X-Plane12";
+        for (char& c : userAgent) {
+            if (c == '"' || c == '\r' || c == '\n') c = ' ';
         }
         std::string tag = std::to_string((unsigned long long)GetTickCount64()) + "_" + std::to_string(++g_bgSeq);
         std::string progressFile = getTempDirPath() + "\\fm_tile_" + tag + ".json";
@@ -857,16 +1520,21 @@ std::string HttpServer::handleRequest(const std::string& method,
         DeleteFileA(progressFile.c_str());
         DeleteFileA(cancelFile.c_str());
         DeleteFileA(logFile.c_str());
+        std::ostringstream bbox;
+        bbox << lonMin << "," << latMin << "," << lonMax << "," << latMax;
         std::ostringstream bat;
         bat << "@echo off\r\n";
-        bat << "powershell.exe -NoProfile -ExecutionPolicy Bypass -File \"" << psScript << "\""
-            << " -LonMin " << lonMin
-            << " -LatMin " << latMin
-            << " -LonMax " << lonMax
-            << " -LatMax " << latMax
-            << " -MinZoom 0 -MaxZoom " << zoom
-            << " -ProgressFile \"" << progressFile << "\""
-            << " -CancelFile \"" << cancelFile << "\" > \"" << logFile << "\" 2>&1\r\n";
+        bat << "cd /d \"" << toolsWin << "\"\r\n";
+        bat << "node download_ofm_tiles.js"
+            << " --mode " << mode
+            << " --minzoom " << minZoom
+            << " --zoom " << zoom
+            << " --bbox \"" << bbox.str() << "\""
+            << " --user \"" << userAgent << "\""
+            << " --progress \"" << progressFile << "\""
+            << " --cancel \"" << cancelFile << "\""
+            << " --out \"" << outWin << "\""
+            << " > \"" << logFile << "\" 2>&1\r\n";
         std::string id = startBgJob(bat.str(), progressFile, cancelFile, logFile);
         if (id.empty()) {
             return buildHttpResponse(500, "{\"success\":false,\"error\":\"failed to start downloader\"}", "application/json");
@@ -986,7 +1654,7 @@ std::string HttpServer::handleRequest(const std::string& method,
     }
 
     // Static file serving
-    std::string filePath = path;
+    std::string filePath = path.substr(0,path.find('?'));
     if (filePath == "/" || filePath.empty()) filePath = "/index.html";
     std::string content = loadStaticFile(filePath);
     if (content.empty()) {
@@ -1013,7 +1681,7 @@ void HttpServer::runLoop() {
     int opt = 1;
     setsockopt(server, SOL_SOCKET, SO_REUSEADDR, (const char*)&opt, sizeof(opt));
 
-    // Bind to localhost only
+    // Listen on both loopback and LAN interfaces.
     sockaddr_in addr = {};
     addr.sin_family = AF_INET;
     addr.sin_addr.s_addr = inet_addr("0.0.0.0");
@@ -1082,13 +1750,27 @@ void HttpServer::runLoop() {
                     if (more <= 0) break;
                     body.append(buf, more);
                 }
-                // Trim trailing whitespace
-                while (!body.empty() && (body.back() == '\0' || body.back() == ' ' || body.back() == '\n' || body.back() == '\r'))
+                // Keep binary payloads intact and reject interrupted uploads.
+                const bool binary = path == "/api/briefing/snapshot" || path.find("/api/settings?")==0 ||
+                    path.find("/api/rayleighbrief/images/")==0 || path.find("/api/export_pdf?")==0 ||
+                    (path.find("/api/export_rayleighbrief")==0 && !getQueryParam(path,"xml_size").empty());
+                if (binary && method=="POST" && expectedLen!=static_cast<int>(body.size())) body.clear();
+                while (!binary && !body.empty() && (body.back() == '\0' || body.back() == ' ' || body.back() == '\n' || body.back() == '\r'))
                     body.pop_back();
             }
 
             FM_LOG("HTTP: %s %s body=%zu", method.c_str(), path.c_str(), body.size());
-            std::string response = handleRequest(method, path, body);
+            bool asyncMapPath = (path == "/api/briefing/weather" || path == "/api/route/weather" ||
+                                 path.rfind("/api/takeoff/", 0) == 0 ||
+                                 path.rfind("/api/landing/", 0) == 0 ||
+                                 path.rfind("/mapcache/", 0) == 0 ||
+                                 path.rfind("/api/mapcache", 0) == 0 ||
+                                 path.rfind("/api/map_view", 0) == 0);
+            if (asyncMapPath && workerPool_) {
+                workerPool_->enqueue(HttpConnTask{client, method, path, body});
+                continue;
+            }
+            std::string response = handleRequest(method, path, body, mapResourceHost(client, path));
             int total = static_cast<int>(response.size());
             int sentTotal = 0;
             while (sentTotal < total) {
@@ -1121,6 +1803,28 @@ bool HttpServer::start(int port, const std::string& webRoot, JsBridge* bridge) {
     running_ = true;
 
     initWinsock();
+    const auto* plugin = Plugin::instance();
+    const std::string root = plugin ? plugin->pluginPath()+"/../" : "";
+    briefings_ = std::make_unique<BriefingStore>(root+"FilghtMapBriefing",root+"simbrief",port_);
+    mapCache_.reset(new MapCache());
+    mapCache_->init(webRoot_, port_);
+    workerPool_.reset(new HttpWorkerPool());
+    workerPool_->start(8, [this](HttpConnTask&& task) {
+        std::string response = handleRequest(task.method, task.path, task.body, mapResourceHost(task.sock, task.path));
+        int total = static_cast<int>(response.size());
+        int sentTotal = 0;
+        while (sentTotal < total) {
+            int sent = send(task.sock, response.c_str() + sentTotal, total - sentTotal, 0);
+            if (sent <= 0) break;
+            sentTotal += sent;
+        }
+#ifdef _WIN32
+        shutdown(task.sock, SD_SEND);
+#else
+        shutdown(task.sock, SHUT_WR);
+#endif
+        SOCK_CLOSE(task.sock);
+    });
     thread_ = std::thread(&HttpServer::runLoop, this);
 
     // Wait for server to bind and start listening
@@ -1134,6 +1838,12 @@ void HttpServer::stop() {
     if (thread_.joinable()) {
         thread_.join();
     }
+    if (workerPool_) {
+        workerPool_->shutdown();
+        workerPool_.reset();
+    }
+    if (sigJob_.valid()) sigJob_.wait();
+    if (tafJob_.valid()) tafJob_.wait();
     doneWinsock();
 }
 

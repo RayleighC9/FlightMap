@@ -20,7 +20,10 @@
 
 #include <string>
 #include <functional>
+#include <memory>
 #include <thread>
+#include <future>
+#include <chrono>
 #include <atomic>
 #include <mutex>
 #include <condition_variable>
@@ -28,6 +31,9 @@
 namespace flightmap {
 
 class JsBridge;
+class MapCache;
+class BriefingStore;
+struct HttpWorkerPool;
 
 /**
  * Minimal embedded HTTP server for JS↔C++ bridge.
@@ -56,7 +62,8 @@ private:
 
     std::string handleRequest(const std::string& method,
                                const std::string& path,
-                               const std::string& body);
+                               const std::string& body,
+                               const std::string& mapHost = {});
 
     std::string loadStaticFile(const std::string& relPath);
 
@@ -64,6 +71,12 @@ private:
                                    const std::string& contentType);
 
     std::thread thread_;
+    std::future<std::string> sigJob_;
+    std::string sigResult_;
+    std::chrono::steady_clock::time_point sigNext_{};
+    std::future<std::string> tafJob_;
+    std::string tafIds_, tafResult_;
+    std::chrono::steady_clock::time_point tafStarted_{};
     std::atomic<bool> running_{false};
     std::mutex startMutex_;
     std::condition_variable startCv_;
@@ -72,6 +85,13 @@ private:
     int port_ = 0;
     std::string webRoot_;
     JsBridge* bridge_ = nullptr;
+    std::unique_ptr<MapCache> mapCache_;
+    std::unique_ptr<BriefingStore> briefings_;
+    // Updated only on the serial HTTP thread. A restart invalidates old clients.
+    long long planRevision_ = std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::system_clock::now().time_since_epoch()).count();
+    std::string planPdf_;
+    std::unique_ptr<HttpWorkerPool> workerPool_;
 };
 
 } // namespace flightmap

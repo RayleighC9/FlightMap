@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>RayleighBrief PDF</title>
+<script src="js/briefingDocument.js"></script>
+<style>
+* { box-sizing:border-box }
+body { margin:0; background:#343b44; color:#f4f7fb; font:14px system-ui,sans-serif }
+header { position:sticky; top:0; display:flex; align-items:center; gap:12px; padding:0 15px; height:48px; background:#1a2431 }
+strong { margin-right:auto; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+a { color:inherit; text-decoration:none; padding:6px 10px; border:1px solid #647083; border-radius:5px }
+a:hover { background:#34475d }
+iframe { border:0; display:block; width:100%; height:calc(100vh - 48px) }
+main { text-align:center }
+section { max-width:780px; margin:14px auto; padding:4%; background:white; color:#132535; text-align:left }
+pre { font: min(15px,1.93vw)/1.38 monospace; overflow:auto }
+img { width:100%; height:auto }
+@media print { header {display:none} section {break-after:page; margin:0; padding:0} }
+</style>
+</head>
+<body>
+<header><strong></strong><a id="pdf" hidden>PDF</a><a id="back" href="./"></a></header>
+<main></main>
+<script>
+const params = new URLSearchParams(location.search);
+const file = params.get('file') || '';
+const zh = params.get('lang') === 'zh';
+document.documentElement.lang = zh ? 'zh' : 'en';
+const main = document.querySelector('main');
+const link = document.getElementById('pdf');
+document.getElementById('back').textContent = zh ? '返回飞行计划' : 'Flight plan';
+document.querySelector('strong').textContent = document.title = file.slice(0,8)+'_RayleighBrief.pdf';
+main.textContent = zh ? '正在载入简报…' : 'Loading briefing…';
+const url = part => '/api/plan/preview?'+new URLSearchParams({file,part});
+async function display() {
+    const response = await fetch(url('pdf'),{cache:'no-store'});
+    if (response.ok) {
+        link.href = URL.createObjectURL(await response.blob());
+        link.download = document.title;
+        link.hidden = false;
+        link.textContent = zh ? '下载 PDF' : 'Download PDF';
+        if (navigator.pdfViewerEnabled) {
+            const frame = document.createElement('iframe');
+            frame.title = document.title;
+            frame.src = link.href;
+            main.replaceChildren(frame);
+            return;
+        }
+    }
+    // Embedded browsers without a PDF renderer can still display the release locally.
+    const source = await fetch(url('xml'),{cache:'no-store'});
+    if (!source.ok) throw Error('Expired release');
+    const xml = await source.text();
+    const report = RayleighBriefDocument.compose(RayleighBriefDocument.parse(xml));
+    main.replaceChildren();
+    function page(title,node) {
+        const section = document.createElement('section');
+        const heading = document.createElement('b');
+        heading.textContent = title;
+        section.append(heading,node);
+        main.append(section);
+    }
+    for (const {title,lines} of report.pages) {
+        const pre = document.createElement('pre');
+        pre.textContent = lines.join('\n');
+        page(title,pre);
+    }
+    const doc = new DOMParser().parseFromString(xml,'application/xml');
+    for (const chart of doc.querySelectorAll('images > map')) {
+        const img = document.createElement('img');
+        img.src = url(chart.querySelector('link').textContent);
+        img.alt = chart.querySelector('name').textContent;
+        page(img.alt,img);
+    }
+}
+display().catch(() => {
+    main.textContent = zh ? '这份简报已不可用，请返回飞行计划查看最新版本。' :
+        'This briefing is unavailable. Return to the flight plan for the latest version.';
+});
+</script>
+</body>
+</html>

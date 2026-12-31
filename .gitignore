@@ -20,6 +20,12 @@ CMakeUserPresets.json
 
 # Local development notes
 开发过程.md
+更新.md
+更新_en.md
+更新_zh.md
 
 # Git repo backup from SHA-1 to SHA-256 conversion
 .git.sha1.bak/
+
+# Runtime map tile / font cache
+res/webmap/cache/

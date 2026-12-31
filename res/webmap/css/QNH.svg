@@ -1,0 +1,29 @@
+
+<svg xmlns="http://www.w3.org/2000/svg"
+     width="48" height="48" viewBox="0 0 48 48"
+     fill="none" stroke="currentColor"
+     stroke-width="2.5"
+     stroke-linecap="round"
+     stroke-linejoin="round">
+
+  <!-- 仪表外框 -->
+  <circle cx="24" cy="24" r="19"/>
+
+  <!-- 仪表刻度 -->
+  <path d="M11 31 L14 29
+           M10 20 L14 21
+           M17 12 L19 16
+           M24 9 V14
+           M31 12 L29 16
+           M38 20 L34 21
+           M37 31 L34 29"/>
+
+  <!-- 指针 -->
+  <path d="M24 25 L33 15"
+        stroke="#60C9FF" stroke-width="3"/>
+
+  <circle cx="24" cy="25" r="2.5"
+          fill="#60C9FF" stroke="none"/>
+
+  <path d="M18 36 H30"/>
+</svg>

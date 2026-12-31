@@ -1,4 +1,4 @@
-# Rayleigh · FlightMap — Map & FMS Plugin for X-Plane 12
+# Rayleigh · FlightMap — X-Plane 12 Route Planning, Briefing & Performance Plugin
 
 <p align="center">
   <img src="res/webmap/css/logo.png" alt="FlightMap · Rayleigh" width="480">
@@ -6,100 +6,117 @@
 
 [中文](README.md) | **English**
 
-A map plugin built on the official X-Plane 12 XPLM 4.4 SDK and the native CEF browser window.
-It provides airport data lookup, SID/STAR/approach procedure selection, route planning, departure time and estimated arrival calculation, fuel & load planning, offline en-route and detailed airport maps, and one-click `.fms` export.
+A chart and flight-planning plugin for X-Plane 12 built on the official XPLM 4.4 SDK and the native CEF browser window.
+It provides local-navdata route planning, SID/STAR/approach selection, fuel & load planning, LIDO-style RayleighBrief OFP, airport weather, takeoff and landing performance calculators, detailed airport maps with taxi route planning, live traffic, cross-device sync, and multi-format export.
 
 Designed and developed by **RayleighC9**.
+
+> Weather and computed results are for flight-simulation demonstration only; performance estimates may be inaccurate.
 
 ---
 
 ## Screenshots
 
-### Main Interface (Dark / Light)
+### Flight Plan Page (Load Sheet / Route Preview / Altitude Profile)
 
-| Dark Theme | Light Theme |
-| --- | --- |
-| ![Main Dark](docs/pic/main-dark-en.png) | ![Main Light](docs/pic/main-light-en.png) |
+![Flight Plan](docs/pic/Overview.png)
 
-### Airport, Weather Runway Selection & Procedures
+### Choose a Route and Compare Time and Fuel
 
-![Departure SID](docs/pic/departure-sid.png)
+![Suggested Routes](<docs/pic/Sugguest Route.png>)
 
-### Waypoint Sequence, Route String & Leg Details
+### RayleighBrief OFP
 
-![Waypoints and Legs](docs/pic/waypoints-route-legs.png)
+![Briefing Preview](docs/pic/Briefing.png)
 
-### Departure Time & Estimated Arrival
+### Route Chart and Upper-Air Wind/Temperature (UAD)
 
-![Departure Time ETA](docs/pic/departure-time-eta.png)
+![Route Chart](docs/pic/Map1.png)
 
-### Route Preview Map
+![UAD Chart](docs/pic/Map2.png)
 
-![Route Map](docs/pic/route-map.png)
+### Airport Weather and Runway Wind Components
 
-### Detailed Airport Map (Runways / Taxiways / Gates)
+![Airport Weather](docs/pic/AirportWeather.png)
 
-![Airport Detailed Map](docs/pic/airport-detailed-map.png)
+### Takeoff Performance
 
-### Taxi Route Highlighting
+![Takeoff Performance](docs/pic/TO.png)
 
-![Taxi Route](docs/pic/UPDATE.png)
+### Landing Performance
 
-### Fuel & Load Planning (Beta)
+![Landing Performance](docs/pic/LAD.png)
 
-![Fuel & Load Planning](docs/pic/PAYLOAD%20FUEL%20SETTING.png)
+### Airport Map and Taxi Route (Live Traffic / Altitude Profile)
 
-### Navlog
+![Taxi Route and Traffic](docs/pic/Map3.png)
 
-![Navlog](docs/pic/NAV%20log.png)
+### Flight Plan Export
 
-### Wind Information
-
-![Wind Information](docs/pic/WIND%20information.png)
-
-### Flight History Track
-
-![Flight History](docs/pic/HISTORY2.PNG)
-
-### Full Interface (Fuel Plan / Taxi Route / Vertical Profile)
-
-![Full Interface](docs/pic/HISTORY.PNG)
-
-### I1100 Route Import & FMS File Loading
-
-![I1100 Import](docs/pic/i1100-import.png)
-
-### Settings
-
-![Settings](docs/pic/settings.png)
+![Flight Plan Export](docs/pic/Export.png)
 
 ---
 
 ## Features
 
-- **Airport & Procedure Data** — Runways, SID/STAR/Approach procedures, transitions, and runway-specific procedure lists; IATA codes are automatically converted to ICAO (e.g. PVG→ZSPD, TFU→ZUTF).
-- **Weather-Aware Runway Selection** — Reads in-game weather via XPLM 4.4 API and METAR, displays wind direction/speed and headwind/tailwind/crosswind components, and auto-recommends the best runway.
-- **Route Planning** — Expands selected SID/STAR/APP into full waypoint sequences; prefers airways via Dijkstra shortest path (DRCT fallback), supports high/low airways, CIFP `B` parallel-runway suffixes, and nearest-fix fallback when no STAR is available.
-- **Departure Time / ETA Estimation** — Enter departure time or sync with simulator time; calculates estimated flight time, ETA, remaining distance and remaining time based on live aircraft position.
-- **Fuel & Load Planning (Beta)** — Supports A19N/A20N/A21N/A332/A333/A342/A343/B738/B77W/B77L; enter passengers, baggage/cargo, cost index (CI), taxi/APU time, extra fuel and alternate time to estimate cruise altitude, cruise Mach/TAS, trip/taxi/contingency/alternate/holding/block fuel, plus ZFW/TOW/LW/max payload with limit warnings.
-- **Navlog & Vertical Profile** — Waypoint/leg table with AWY, FIX, FL (including TOC/TOD), waypoint winds, wind component, temperature deviation, used/remaining fuel; altitude-distance vertical profile chart.
-- **Live Upper-Air Wind & ISA** — Decodes X-Plane real weather GRIB2 (`Output/real weather`) for upper-air wind/temperature, samples along the route to compute average wind, wind component and ISA deviation for ETA and fuel calculations.
-- **Wind Information Table** — Multi-altitude wind and actual temperature at CLIMB/TOC/waypoints/TOD/DESCENT, collapsible.
-- **Taxi Route Highlighting** — Click taxiways/taxiway names/gates/runway labels on the detailed airport map to plan a taxi route, shown with white highlighting, total length and gate lead-in line; departure runway follows the route automatically.
-- **Flight History Track** — Records aircraft position, altitude, heading and groundspeed every second; draws the session's track as a green dashed line; Beacon light turning on starts a new flight record.
-- **Waypoint & Leg Tables** — Full waypoint sequence with coordinates, leg distance, cumulative distance; separate leg-by-leg detail table.
-- **Route String** — Generates a compact FMS-style route string with copy-to-clipboard.
-- **FMS Export** — One-click XP12 `.fms` export into `Output/FMS plans`; strips internal SID/STAR/APP waypoints and keeps airports, first direct fix, enroute fixes and procedure headers.
-- **FMS File Reader** — Lists and reads `.fms` files directly from X-Plane `Output/FMS plans`, then refreshes the table, route text, legs and map.
-- **I1100 Import** — Paste full I1100 route text and parse waypoints locally.
-- **Offline Moving Map** — Leaflet with offline dark tiles (world z1–z5, China z6–z10), higher-zoom tile downloader by country/region, optional `World_Dark_Gray_Reference` labels.
-- **Offline Vector Overlays** — Airports, runways, populated places, borders, roads, coastline, water, parks, buildings, taxiways, runway/taxiway/gate labels; GeoJSON loaded in viewport-based tiles.
-- **Detailed Airport Map** — Generates airport layout GeoJSON from X-Plane `apt.dat` / CIFP data for apron, taxiway, runway and gate-level display; can be regenerated from Settings.
-- **Live Aircraft Position** — Custom aircraft icon with heading rotation; “Locate Route” and “Locate Aircraft” map controls.
-- **Dark / Light Theme** — Cockpit dark theme by default, switchable to day mode with persistent preference.
-- **Bilingual UI** — English / 中文, switchable in Settings.
-- **Responsive Layout** — Phone/tablet breakpoints (900px / 600px), fullscreen map.
-- **Custom HTTP Port** — Configurable embedded HTTP server port (default `15000`).
+### Route Planning
+
+- **Candidate routes** — auto planning compares ground routing, computes air distance with upper-level winds, and matches departure/arrival procedures to the recommended runway; supports eAIP route sources and local FlightMap routes.
+- **Manual adjustment** — change runway, SID, STAR, approach procedure and transition fixes; missed approach and alternate route follow the selected arrival runway.
+- **Import route** — paste I1100 route text or select a plan from X-Plane `Output/FMS plans`.
+- **Alternate airport** — auto-recommended when left blank (150/250/400 NM search scored by weather, runway, approach and SIGMET), or choose manually.
+- **Alternate route** — starts from the main route's missed approach and enumerates all alternate approaches to pick the shortest miss + approach routing, drawn as an orange dashed line.
+- **IATA / ICAO** — airport inputs convert IATA codes to ICAO automatically (e.g. PVG→ZSPD, TFU→ZUTF).
+
+### Time, Fuel & Load
+
+- **Fuel & Load Planning** — covers **34 aircraft types** (A318/A319/A320/A321/A19N/A20N/A21N/A332/A333/A338/A339/A342/A343/A345/A346/A359/A35K/A388/B737/B738/B739/B37M/B38M/B39M/B744/B748/B772/B77L/B77W/B788/B789/B78X/BCS1/BCS3 etc.), with automatic passenger and cargo distribution.
+- **Cost index & cruise optimization** — enter CI manually or back-calculate it from planned block time; automatic cruise planning accounts for aircraft type, weight, wind and temperature, and suggests step climbs (routes ≥ 1200 NM).
+- **Time calculation** — air time, block time (including taxi-out/in), ETA, remaining distance and remaining time; next-day arrivals show `(+1)`.
+- **Load sheet** — ZFW/TOW/LW, maximum payload, block fuel and fuel breakdown (trip, taxi, contingency, alternate, holding, extra, etc.) with limit warnings.
+- **Navlog & wind information** — per-waypoint/leg AWY, FIX, FL (with TOC/TOD), waypoint wind, wind component, temperature deviation, used/remaining fuel; WIND INFORMATION table at CLIMB/TOC/waypoints/TOD/DESCENT across multiple levels.
+- **Live upper-air winds & ISA** — decodes X-Plane real-weather GRIB2 (`Output/real weather`) for wind and temperature, sampled along the route for average wind, wind component and ISA deviation.
+
+### RayleighBrief OFP
+
+- **Local OFP generation** — LIDO-style briefing including summary, fuel, load and times, main/alternate navlogs, winds, simulated ATC FPL, takeoff/landing analysis (TLR) and weather reports.
+- **Briefing Preview** — expand **ATC Flight Plan**, **Briefing Preview** and **Flight Maps** in the plan page; jump between sections and copy text.
+- **Flight Maps** — route chart, SIG WX (SIGMET and locally composited weather), three upper-air wind/temperature charts (UAD, levels chosen around cruise altitude), vertical profile (terrain/MORA/wind barbs); carousel, touch switching and zoom.
+- **PDF briefing** — with bookmarks to the route log, takeoff/landing analysis and charts.
+- **Aircraft add-on compatibility** — local OFP XML/JSON; ToLiss, Calibra A330-200 and Zibo can request the OFP via local endpoints; on Windows a WinHTTP intercept can redirect `simbrief.com` requests to the plugin (toggle in Settings).
+- **On-demand generation & cleanup** — FMS, PDF and image folders keep the 10 most recent plans; only the latest XML is kept.
+
+### Airport Weather
+
+- Reads local simulator weather (METAR/TAF) first, with optional TAF and SIGMET from aviationweather.gov.
+- Runway strip shows wind components and runway length; steady wind uses `←` for headwind and `↓` for crosswind components.
+- Expand departure, arrival and alternate airports to view planned weather and compare with current weather.
+
+### Takeoff & Landing Performance
+
+- **Takeoff** — automatic flap and thrust selection, FLEX / assumed temperature, V1/VR/V2, field-length limit weight, single-engine and stop distances, improved climb; supports OPT737, A320 family, FF777 local calibration and generic estimation.
+- **Landing** — covers 40 aircraft types with flap, brake, reverser and VREF additive adjustments; shows LDA, factored distance, actual distance and distance margin.
+- **OFP integration** — takeoff/landing analysis is computed with the briefing and written into the TLR section and comparison tables.
+
+### Airport Map & Taxi
+
+- **Taxi route planning** — click gates, taxiways and runways in travel order (gate→runway, runway→gate, gate→gate); Route Preview lists leg chips and remaining taxi distance.
+- **Dynamic effects** — animated taxiway highlights, blinking hold-short markings, gate auto-detection, turn connection curves, runway textures; segments un-highlight as the aircraft passes them.
+- **Detailed airport map** — generated from X-Plane `apt.dat` / CIFP data with apron, taxiway, runway and gate details; regenerate from Settings.
+- **Offline base map** — OpenFreeMap vector tiles + MapLibre GL JS with bundled offline tiles and styles, optional higher-zoom downloads by area; falls back gracefully without WebGL.
+- **Offline vector overlays** — airports, runways, taxiways and runway/taxiway/gate labels loaded in spatial tiles with LRU caching.
+- **Live traffic** — reads X-Plane TCAS targets to show callsign, type, altitude, ground speed, vertical speed, distance and ground state, matched with top-view silhouette icons.
+- **Flight history track** — records position, altitude, heading and groundspeed every second and draws a green dashed track; Beacon light turning on starts a new flight record.
+- **Custom aircraft icon** — rotates with heading; Locate Route / Locate Aircraft controls.
+- **Map controls** — fullscreen/restore, dark/light theme, English/中文 UI and phone/tablet responsive layout.
+
+### Export & Cross-Device Sync
+
+- **Flight Plan Export** — RayleighBrief OFP (PDF), standard XP12 FMS, XP12 FMS without SID/STAR, and Zibo `b738x.xml`.
+- **File naming** — the two FMS formats share a filename (e.g. `VHHHZBAD01.fms`) under `Output/FMS plans/`.
+- **Plan history** — `Edit Flight` keeps current data and returns to editing; `New Flight` clears current inputs and results.
+- **Cross-device sync** — in-game plugin, local browser and LAN devices share plan inputs, generated results and editing state; phones/tablets can use the host's cached map base tiles.
+- **Settings** — English/中文, HTTP port (default `15000`), tile download by country/region, regenerate detailed airport map, RayleighBrief intercept toggle, etc.
 
 ---
 
@@ -111,11 +128,15 @@ Copy the `FlightMap/` directory into:
 X-Plane 12/Resources/plugins/
 ```
 
+Requires **X-Plane 12.4.4+** (SDK 4.4.0r2). The window is rendered by X-Plane 12's built-in CEF browser content type; no separate CEF libraries are needed. The takeoff/landing UI and encrypted databases are deployed under the plugin's `res/` directory.
+
+Access via: **Plugins → FlightMap → Show/Hide Map Window**
+
 ---
 
 ## Build
 
-**Requirements**: Visual Studio 2022 or MinGW-w64, CMake 3.20+, X-Plane 12.4.4+ (SDK 4.4.0r2 requires 12.4.4+)
+**Requirements**: Visual Studio 2022 or MinGW-w64, CMake 3.20+, X-Plane 12.4.4+; Node.js for tool scripts (some data generation also needs Python 3.10+).
 
 The X-Plane SDK 4.4.0r2 is linked as a Git submodule to the official [X-Plane/xpsdk](https://github.com/X-Plane/xpsdk) repository at tag [`xpsdk_4.4.0-r2`](https://github.com/X-Plane/xpsdk/releases/tag/xpsdk_4.4.0-r2), fetched automatically on clone:
 
@@ -138,70 +159,31 @@ cmake -B build_vs -G "Visual Studio 17 2022" -A x64 -DXPLM_SDK_DIR=SDK4.4.0r2
 cmake --build build_vs --config Release
 ```
 
-Output: `FlightMap/win_x64/flightmap.xpl`
-
-## Deployment
-
-Copy the `FlightMap/` directory into `X-Plane 12/Resources/plugins/`.
-
-The window is rendered by X-Plane 12.4.4's built-in CEF webview (`xplm_WindowContentTypeBrowser`); no separate CEF libraries need to be deployed.
-
-Access via: **Plugins → FlightMap → Show/Hide Map Window**
+Output: `FlightMap/win_x64/flightmap.xpl` (also packages `res/webmap/`, `res/performance/` and runtime `tools/`).
 
 ---
 
-## Map Resources
+## Data & Asset Generation
 
-Offline tiles are stored under `FlightMap/res/webmap/assets/tiles/{z}/{x}/{y}.png`.
-Coverage: world z1–z5, China bbox (lon 73–135, lat 18–54) z6–z10.
+At runtime the plugin only reads bundled data. The following scripts regenerate assets from raw or local X-Plane data:
 
-Tile source: ArcGIS World Dark Gray Base
-(`https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}`).
+| Asset | Tool | Output |
+| --- | --- | --- |
+| Offline vector tiles | `tools/download_ofm_tiles.js` (also called by Settings) | `res/webmap/assets/tiles/{z}/{x}/{y}.pbf` |
+| Airport/runway/taxiway/gate GeoJSON | `node tools/generate_aviation_geojson.js [apt.dat]` | `res/webmap/assets/geojson/` |
+| GeoJSON spatial tiles & manifest | `node --max-old-space-size=4096 tools/tile_geojson.js` | `res/webmap/assets/geojson/tiled*/`, `tiles_manifest.json` |
+| Aircraft fuel/performance tables (34 types) | `python tools/export_aerox_fuel.py` | `res/webmap/assets/fuel/` |
+| eAIP route catalogue | `python tools/export_eaip_routes.py` | `res/webmap/assets/eaip-routes.json` |
+| Live traffic aircraft icons | `python tools/export_traffic_icons.py` | `res/webmap/assets/traffic_icons/` |
+| Encrypted performance databases | `node src/performance/pack.cjs` | `src/performance/db/aircraft.dat`, `runways.dat` |
+| Raw airframe/engine tables | `python src/performance/build_data.py` | `src/performance/data/*.js` |
+| FF777 local calibration cache (optional) | `node src/performance/build_ff777.cjs <sim B777 dir>` | `src/performance/data/ff777.local.js` (local use only, ignored) |
 
-To refresh/download missing tiles:
+Notes:
 
-```bash
-bash tools/download_tiles.sh
-```
-
-To download higher zoom (street/airport detail, z11+) plus the transparent `World_Dark_Gray_Reference` label overlay for a custom area:
-
-```powershell
-# Default example: Beijing area z11-z13 (Base + Reference)
-powershell -ExecutionPolicy Bypass -File tools\download_tiles.ps1
-# Custom area
-powershell -ExecutionPolicy Bypass -File tools\download_tiles.ps1 -LonMin 120.8 -LonMax 122.2 -LatMin 30.6 -LatMax 31.8 -MinZoom 11 -MaxZoom 14
-# Base tiles only
-powershell -ExecutionPolicy Bypass -File tools\download_tiles.ps1 -BaseOnly
-```
-
-High-zoom base tiles go to `assets/tiles/{z}/{x}/{y}.png`; label overlay tiles go to `assets/tiles_ref/{z}/{x}/{y}.png`. The frontend overlays existing detail tiles and labels on top of the z10 base map (missing tiles are transparent).
-
-Offline vector overlays (airports / runways / cities) are generated from X-Plane `apt.dat` into `assets/geojson/` and drawn on the map:
-
-```bash
-node tools/generate_aviation_geojson.js [path/to/apt.dat]
-```
-
-Note: offline tiles stop at z10, giving regional base detail and major roads; street-block detail requires higher zoom (z11+) tiles. GeoJSON overlays add vector airports, runways and city labels at any zoom.
-
-Optional third-party GeoJSON (Natural Earth roads / populated places / borders) can be downloaded and clipped to the Asia region; any `roads.geojson` / `buildings.geojson` placed under `assets/geojson/` is loaded automatically:
-
-```powershell
-powershell -ExecutionPolicy Bypass -File tools\download_geojson.ps1
-```
-
-Files to download (from `PrinsFrank/natural-earth-vector-geojson-only`, `geojson/` directory):
-
-| Download | Save as |
-| --- | --- |
-| `ne_10m_roads.geojson` | `assets/geojson/roads.geojson` |
-| `ne_10m_populated_places.geojson` | `assets/geojson/populated_places.geojson` |
-| `ne_10m_admin_0_boundary_lines_land.geojson` | `assets/geojson/borders.geojson` |
-
-These files are already downloaded and clipped to the Asia region into `res/webmap/assets/geojson/`. The script clips them automatically; to clip manually run `node tools/filter_geojson.js <input> <output>`. The Bash script `bash tools/download_geojson.sh` is also available.
-
-Aircraft performance tables for Fuel & Load Planning live in `res/webmap/assets/fuel/` and are generated by the dev tool `tools/export_aerox_fuel.py`.
+- Fuel/performance export uses AeroX 0.11 data plus `tools/aircraft_limits.json` and `tools/ci_profiles.json`; raw AeroX and OPT_737 data must be placed under `thirdparty/`.
+- `src/performance/pack.cjs` builds AES-256-GCM encrypted databases with the key in `src/performance/DataKey.h`; rebuilding the key requires rebuilding both databases and the plugin.
+- `takeoff.html` / `takeoff.js` / `takeoff.css` are copied to `res/webmap/takeoff/`, and the databases to `res/performance/`, outside the web root.
 
 ---
 
@@ -209,34 +191,39 @@ Aircraft performance tables for Fuel & Load Planning live in `res/webmap/assets/
 
 ```
 src/
-├── core/      Plugin entry point, lifecycle, logging, weather bridge
-├── nav/       Navigation data parsing, procedure legs & route planning, FMS export, GRIB2 decoding (grib2/ adapted from NCEPLIBS-g2c)
-├── browser/   XPLM 4.4 native browser window wrapper
-└── bridge/    JS↔C++ bridge, embedded HTTP server
-res/webmap/    Frontend chart page (index.html + navApi.js + Leaflet + offline tiles + fuel data)
-tools/         Offline tile download, GeoJSON / airport map generation scripts
-test/          Desktop test program
-SDK4.4.0r2/    X-Plane SDK 4.4.0r2 (Git submodule → official xpsdk_4.4.0-r2)
-docs/          Screenshots
+├── core/        Plugin entry, lifecycle, logging, weather bridge, RayleighBrief intercept
+├── nav/         Navigation data parsing, procedure legs & route planning, FMS export, GRIB2 & J2K decoding
+├── browser/     XPLM 4.4 native browser window wrapper
+├── bridge/      JS↔C++ bridge, embedded HTTP server, briefing store, map cache, XML→JSON
+└── performance/ Takeoff/landing engine, encrypted databases (db/), raw data (data/) and local regression tests
+res/webmap/      Frontend chart page (index.html + js/ + Leaflet/MapLibre + offline vector tiles + fuel/traffic/performance assets)
+tools/           Runtime and dev tools (tile/airport map generation, fuel/eAIP/traffic icon/performance export)
+test/            Desktop and Node regression tests
+SDK4.4.0r2/      X-Plane SDK 4.4.0r2 (Git submodule → official xpsdk_4.4.0-r2)
+docs/            Screenshots
 ```
 
 ---
 
 ## Architecture
 
-The plugin runs an embedded HTTP server on 127.0.0.1:15000. The SDK 4.4 browser window (`xplm_WindowContentTypeBrowser`) loads the frontend and API over same-origin HTTP:
-- `/api/airport/<icao>` — airport CIFP data
-- `/api/route` — full route including SID/STAR/APP waypoints
-- `/api/weather` — in-game wind at a coordinate (altitude-aware, with GRIB2 upper-air wind)
-- `/api/export_fms` — write .fms file
-- `/api/fms_list` / `/api/fms_read` — list and read .fms files in `Output/FMS plans`
-- `/api/aircraft` — live aircraft position and flight time
-- `/api/flight_history` — recorded flight track for this session
-- `/api/settings` — shared UI / fuel planning settings
-- `/api/tile_download` — download offline tiles by country/region
-- `/api/generate_airport_geojson` — regenerate detailed airport map
+The plugin runs an embedded HTTP server (default `127.0.0.1:15000`). The SDK 4.4 browser window (`xplm_WindowContentTypeBrowser`) loads the frontend and API over same-origin HTTP; a browser or LAN device can open the same address to share plans. Main endpoints:
 
-Exported .fms files drop internal SID/STAR/APP waypoints, keeping the departure airport, first direct fix (DRCT), enroute fixes, and arrival airport, with `SID`/`STAR` headers matching X-Plane 1100 format.
+- `/api/airport/<icao>` — airport CIFP data
+- `/api/route`, `/api/route/resolve`, `/api/route/weather` — route generation, candidate resolution and route winds
+- `/api/alternate_route` — shortest missed-approach to alternate airport routing
+- `/api/weather` — ground/upper-air weather (altitude-aware, GRIB2 upper-air wind)
+- `/api/traffic`, `/api/aircraft`, `/api/flight_history` — live traffic, aircraft position and flight history
+- `/api/plan/state`, `/api/plan/preview`, `/api/plan/status`, `/api/settings` — shared plan and settings across devices
+- `/api/briefing/snapshot`, `/api/briefing/route`, `/api/briefing/weather` — briefing data and on-demand generation
+- `/api/export_fms`, `/api/export_zibo`, `/api/export_rayleighbrief`, `/api/export_pdf` — format exports
+- `/api/rayleighbrief/ofp.xml`, `/api/rayleighbrief/ofp.json`, `/api/rayleighbrief/*` — local OFP / XPN / PDF / image services for add-ons
+- `/api/takeoff/`, `/api/landing/` — takeoff and landing performance
+- `/api/data/taf`, `/api/data/isigmet` — optional TAF / SIGMET queries (aviationweather.gov)
+- `/api/fms_list`, `/api/fms_read` — list and read `.fms` files in `Output/FMS plans`
+- `/api/tile_download`, `/api/generate_airport_geojson`, `/api/map_view`, `/api/mapcache` — map tiles and airport map assets
+
+Exported `.fms` files drop internal SID/STAR/APP waypoints, keeping the departure airport, first direct fix (DRCT), enroute fixes and arrival airport, with `SID`/`STAR` and `DEPRWY`/`DESRWY` headers.
 
 ---
 
@@ -247,6 +234,10 @@ This project is licensed under the **GNU General Public License v3.0 (GPL-3.0)**
 Third-party components & data:
 - **X-Plane SDK 4.4.0r2** — BSD-style license, copyright Laminar Research / Sandy Barbour & Ben Supnik
 - **NCEPLIBS-g2c** — the GRIB2 decoding code in `src/nav/grib2/` is adapted from the C implementation of [NCEPLIBS-g2c](https://github.com/NOAA-EMC/NCEPLIBS-g2c) by NOAA-EMC, licensed under LGPL-3.0; original copyright notices and license text are in `src/nav/grib2/LICENSE.md`
-- **Leaflet** / **Leaflet.VectorGrid** — BSD-2-Clause / ISC
+- **OpenJPEG 2.5.4** — the JPEG 2000 decoder in `src/nav/openjpeg/` is adapted from OpenJPEG under its BSD-2-Clause license and notices (see `src/nav/openjpeg/LICENSE.md`, `NOTICES.txt`)
+- **AeroX 0.11** — fuel and performance data source, LGPL-3.0; **OPT_737** — runway and 737 speed tables, MIT
+- **OpenFreeMap / OpenMapTiles / OpenStreetMap** — offline vector base tiles and styles, data © OpenStreetMap contributors (ODbL)
+- **Leaflet** / **Leaflet.VectorGrid** / **MapLibre GL JS** / **Leaflet.MapLibre** — BSD-2-Clause / ISC / BSD-3-Clause
 - **Natural Earth** — Public Domain
-- Offline tiles are sourced from ArcGIS World Dark Gray Base, owned by Esri and its data providers, for personal study use only
+
+> This is a flight-simulation aid; performance and weather results are for simulation demonstration only. The FF777 local calibration cache contains add-on data and is local-use only, not distributed with the project.

@@ -1,4 +1,43 @@
 cmake_minimum_required(VERSION 3.20)
+
+# POST_BUILD runs this file in script mode, without configuring the project again.
+if(CMAKE_SCRIPT_MODE_FILE)
+    if(NOT EXISTS "${WEBMAP_SOURCE}/index.html" OR NOT WEBMAP_DEST)
+        message(FATAL_ERROR "Invalid webmap paths: ${WEBMAP_SOURCE} -> ${WEBMAP_DEST}")
+    endif()
+
+    if(CMAKE_HOST_WIN32)
+        find_program(ROBOCOPY robocopy.exe HINTS "$ENV{SystemRoot}/System32")
+    endif()
+    # Keep locally generated airport tiles and their manifest together when
+    # repackaging a web root that otherwise ships the older fallback dataset.
+    set(geo "assets/geojson")
+    if(EXISTS "${WEBMAP_DEST}/${geo}/tiles_manifest.json"
+       AND IS_DIRECTORY "${WEBMAP_DEST}/${geo}/tiled_small/airport_markings"
+       AND NOT IS_DIRECTORY "${WEBMAP_SOURCE}/${geo}/tiled_small/airport_markings")
+        file(TO_NATIVE_PATH "${WEBMAP_SOURCE}/${geo}" geo_source)
+        set(robocopy_exclusions /XD "${geo_source}")
+        set(copy_exclusions PATTERN "geojson" EXCLUDE)
+    endif()
+    if(ROBOCOPY)
+        # Copy changed files without purging runtime downloads.
+        set(log "${CMAKE_CURRENT_BINARY_DIR}/webmap-copy.log")
+        execute_process(
+            COMMAND "${ROBOCOPY}" "${WEBMAP_SOURCE}" "${WEBMAP_DEST}"
+                /E /XJ /R:3 /W:1 /NP /NDL /NJH /NJS "/UNILOG:${log}" ${robocopy_exclusions}
+            RESULT_VARIABLE result
+            OUTPUT_QUIET
+        )
+        # Robocopy uses exit codes 0 through 7 for successful copies.
+        if(NOT result MATCHES "^[0-7]$")
+            message(FATAL_ERROR "Webmap copy failed (${result}): ${WEBMAP_SOURCE} -> ${WEBMAP_DEST}\nSee ${log}")
+        endif()
+    else()
+        file(COPY "${WEBMAP_SOURCE}/" DESTINATION "${WEBMAP_DEST}" ${copy_exclusions})
+    endif()
+    return()
+endif()
+
 project(FlightMap VERSION 1.0.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
@@ -14,6 +53,32 @@ option(BUILD_DESKTOP_TEST "Build desktop test executable" ON)
 
 # ========== Output directory ==========
 set(FLIGHTMAP_OUTPUT_DIR "${CMAKE_CURRENT_SOURCE_DIR}/FlightMap")
+
+# Keep the desktop web root and the deployable plugin on the same copy policy.
+function(copy_webmap target destination)
+    add_custom_command(TARGET ${target} POST_BUILD
+        COMMAND "${CMAKE_COMMAND}"
+            "-DWEBMAP_SOURCE=${CMAKE_CURRENT_SOURCE_DIR}/res/webmap"
+            "-DWEBMAP_DEST=${destination}"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/CMakeLists.txt"
+        COMMENT "Copying web resources for ${target}"
+        VERBATIM
+    )
+endfunction()
+
+# Never expose the databases or development inputs through the HTTP web root.
+function(copy_takeoff target root)
+    set(perf "${CMAKE_CURRENT_SOURCE_DIR}/src/performance")
+    set(db "${perf}/db/aircraft.dat" "${perf}/db/runways.dat")
+    add_custom_command(TARGET ${target} POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E make_directory "${root}/webmap/takeoff" "${root}/performance"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "${perf}/takeoff.html" "${perf}/takeoff.css" "${perf}/takeoff.js"
+            "${root}/webmap/takeoff"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different ${db}
+            "${root}/performance"
+        VERBATIM)
+endfunction()
 
 # ========== X-Plane SDK ==========
 if(BUILD_XPLM_PLUGIN)
@@ -47,10 +112,12 @@ set(NAV_HEADERS
 set(CORE_SOURCES
     src/core/Plugin.cpp
     src/core/Log.cpp
+    src/core/FlightMapBriefInterceptor.cpp
 )
 
 set(CORE_HEADERS
     src/core/Plugin.h
+    src/core/FlightMapBriefInterceptor.h
 )
 
 set(BROWSER_SOURCES
@@ -62,12 +129,23 @@ set(BROWSER_HEADERS
 )
 
 set(BRIDGE_SOURCES
+    src/performance/Database.cpp
+    src/performance/Calibration.cpp
+    src/performance/Engine.cpp
+    src/performance/Takeoff.cpp
+    src/performance/Landing.cpp
     src/bridge/JsBridge.cpp
     src/bridge/HttpServer.cpp
+    src/bridge/BriefingStore.cpp
+    src/bridge/MapCache.cpp
+    src/bridge/FlightMapBriefXmlToJson.cpp
 )
 
 set(BRIDGE_HEADERS
+    src/bridge/BriefingStore.h
     src/bridge/JsBridge.h
+    src/bridge/MapCache.h
+    src/bridge/FlightMapBriefXmlToJson.h
 )
 
 # ========== Nav static library ==========
@@ -93,6 +171,11 @@ endif()
 file(GLOB GRIB2_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/src/nav/grib2/*.cpp")
 list(APPEND NAV_SOURCES ${GRIB2_SOURCES})
 target_sources(flightmap_nav PRIVATE ${GRIB2_SOURCES})
+
+# Single-component, lossless JPEG 2000 profile used by the GRIB2 chart reader.
+if(BUILD_DESKTOP_TEST OR (WIN32 AND BUILD_XPLM_PLUGIN))
+    add_subdirectory(src/nav/openjpeg)
+endif()
 
 # ========== X-Plane .xpl plugin ==========
 if(BUILD_XPLM_PLUGIN)
@@ -124,6 +207,7 @@ if(BUILD_XPLM_PLUGIN)
 
     # XPLM platform macro
     if(WIN32)
+        target_link_libraries(flightmap_xpl PRIVATE flightmap_openjpeg)
         target_compile_definitions(flightmap_xpl PRIVATE IBM=1)
     elseif(APPLE)
         target_compile_definitions(flightmap_xpl PRIVATE APL=1)
@@ -158,20 +242,21 @@ if(BUILD_XPLM_PLUGIN)
         endif()
 
         # Winsock (embedded HTTP server)
-        target_link_libraries(flightmap_xpl PRIVATE ws2_32)
+        target_link_libraries(flightmap_xpl PRIVATE ws2_32 bcrypt)
     endif()
 
-    # Copy web resources (skip unchanged files; assets/tiles is large)
-    add_custom_command(TARGET flightmap_xpl POST_BUILD
-        COMMAND ${CMAKE_COMMAND} -E copy_directory_if_different
-            "${CMAKE_CURRENT_SOURCE_DIR}/res/webmap"
-            "$<TARGET_FILE_DIR:flightmap_xpl>/res/webmap"
-        COMMENT "Copying web resources"
-    )
+    copy_webmap(flightmap_xpl "$<TARGET_FILE_DIR:flightmap_xpl>/res/webmap")
+    copy_takeoff(flightmap_xpl "$<TARGET_FILE_DIR:flightmap_xpl>/res")
 endif()
 
 # ========== Desktop test ==========
 if(BUILD_DESKTOP_TEST)
+    enable_testing()
+    add_executable(flightmap_j2k_test test/J2kDecoderTest.cpp)
+    target_include_directories(flightmap_j2k_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+    target_link_libraries(flightmap_j2k_test PRIVATE flightmap_openjpeg)
+    add_test(NAME grib2_jpeg2000 COMMAND flightmap_j2k_test)
+
     add_executable(flightmap_desktop
         test/main.cpp
         test/NavDataService_Test.cpp
@@ -205,19 +290,14 @@ if(BUILD_XPLM_PLUGIN)
     )
 endif()
 
-add_custom_command(TARGET package_flightmap POST_BUILD
-    COMMAND ${CMAKE_COMMAND} -E make_directory "${FLIGHTMAP_OUTPUT_DIR}/res/webmap"
-    COMMAND ${CMAKE_COMMAND} -E copy_directory_if_different
-        "${CMAKE_CURRENT_SOURCE_DIR}/res/webmap"
-        "${FLIGHTMAP_OUTPUT_DIR}/res/webmap"
-    COMMENT "  -> FlightMap/res/webmap/"
-)
+copy_webmap(package_flightmap "${FLIGHTMAP_OUTPUT_DIR}/res/webmap")
+copy_takeoff(package_flightmap "${FLIGHTMAP_OUTPUT_DIR}/res")
 
 add_custom_command(TARGET package_flightmap POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E make_directory "${FLIGHTMAP_OUTPUT_DIR}/tools"
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
-        "${CMAKE_CURRENT_SOURCE_DIR}/tools/download_tiles.ps1"
-        "${FLIGHTMAP_OUTPUT_DIR}/tools/download_tiles.ps1"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tools/download_ofm_tiles.js"
+        "${FLIGHTMAP_OUTPUT_DIR}/tools/download_ofm_tiles.js"
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
         "${CMAKE_CURRENT_SOURCE_DIR}/tools/generate_aviation_geojson.js"
         "${FLIGHTMAP_OUTPUT_DIR}/tools/generate_aviation_geojson.js"

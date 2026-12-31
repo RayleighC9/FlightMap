@@ -1,0 +1,124 @@
+
+<svg xmlns="http://www.w3.org/2000/svg"
+     width="1200" height="15"
+     viewBox="0 0 3600 45">
+
+  <defs>
+
+    <!-- 接地区标志：小白条 -->
+    <g id="tdz-marking" fill="#FFFFFF">
+      <rect x="0" y="9.5" width="22.5" height="3"/>
+      <rect x="0" y="32.5" width="22.5" height="3"/>
+    </g>
+
+    <!-- 瞄准点标志：大白条 -->
+    <g id="aiming-point" fill="#FFFFFF">
+      <rect x="0" y="2.5" width="60" height="10"/>
+      <rect x="0" y="32.5" width="60" height="10"/>
+    </g>
+
+    <!-- 跑道入口标线 -->
+    <g id="threshold" fill="#FFFFFF">
+      <rect x="6" y="3.5" width="30" height="1.5"/>
+      <rect x="6" y="6.5" width="30" height="1.5"/>
+      <rect x="6" y="9.5" width="30" height="1.5"/>
+      <rect x="6" y="12.5" width="30" height="1.5"/>
+      <rect x="6" y="15.5" width="30" height="1.5"/>
+      <rect x="6" y="18.5" width="30" height="1.5"/>
+
+      <rect x="6" y="25" width="30" height="1.5"/>
+      <rect x="6" y="28" width="30" height="1.5"/>
+      <rect x="6" y="31" width="30" height="1.5"/>
+      <rect x="6" y="34" width="30" height="1.5"/>
+      <rect x="6" y="37" width="30" height="1.5"/>
+      <rect x="6" y="40" width="30" height="1.5"/>
+    </g>
+
+    <!-- 单端着陆标志 -->
+    <g id="landing-markings">
+      <use href="#threshold"/>
+      <use href="#tdz-marking" x="150"/>
+      <use href="#tdz-marking" x="300"/>
+      <use href="#aiming-point" x="400"/>
+      <use href="#tdz-marking" x="600"/>
+      <use href="#tdz-marking" x="750"/>
+      <use href="#tdz-marking" x="900"/>
+    </g>
+
+  </defs>
+
+  <!-- 跑道底面 -->
+  <rect x="0" y="0"
+        width="3600" height="45"
+        fill="#142426"/>
+
+  <!-- 跑道边缘线 -->
+  <path d="M0 0.45 H3600
+           M0 44.55 H3600"
+        fill="none"
+        stroke="#FFFFFF"
+        stroke-width="0.9"/>
+
+  <!-- 跑道中心虚线 -->
+  <!-- 两端预留长度文字区域 -->
+  <path d="M105 22.5 H130
+           M250 22.5 H3350
+         M3470 22.5 H3495"
+        fill="none"
+        stroke="#FFFFFF"
+        stroke-width="0.9"
+        stroke-dasharray="30 20"/>
+
+
+
+
+  <!-- 左端着陆标志 -->
+  <use href="#landing-markings"/>
+
+  <!-- 右端着陆标志 -->
+  <use href="#landing-markings"
+       transform="translate(3600 45) rotate(180)"/>
+
+  <!-- 左端跑道编号 -->
+  <text id="left-number"
+        transform="translate(80 22.5) rotate(90)"
+        fill="#FFFFFF"
+        font-family="Arial, sans-serif"
+        font-weight="bold"
+        font-size="15"
+        text-anchor="middle"
+        dominant-baseline="central">18R</text>
+
+  <!-- 右端跑道编号 -->
+  <text id="right-number"
+        transform="translate(3520 22.5) rotate(-90)"
+        fill="#FFFFFF"
+        font-family="Arial, sans-serif"
+        font-weight="bold"
+        font-size="15"
+        text-anchor="middle"
+        dominant-baseline="central">36L</text>
+
+  <!-- 左端跑道长度：沿中心线显示 -->
+  <text x="190" y="22.5"
+        fill="#FFFFFF"
+        font-family="Arial, sans-serif"
+        font-weight="bold"
+        font-size="12"
+        text-anchor="middle"
+        dominant-baseline="central"
+        id="left-length">3600m/11811'
+  </text>
+
+  <!-- 右端跑道长度：沿中心线显示 -->
+  <text x="3410" y="22.5"
+        fill="#FFFFFF"
+        font-family="Arial, sans-serif"
+        font-weight="bold"
+        font-size="12"
+        text-anchor="middle"
+        dominant-baseline="central"
+        id="right-length">3600m/11811'
+  </text>
+
+</svg>

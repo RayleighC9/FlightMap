@@ -40,6 +40,28 @@ function findAptDat() {
 const aptPath = process.argv[2] || findAptDat();
 const outDir = path.join(__dirname, '..', 'res', 'webmap', 'assets', 'geojson');
 
+// Keep custom scenery discovery available, but use one consistent Global
+// Airports dataset for all layers unless explicitly enabled by the caller.
+function airportSources(file, includeCustom = false) {
+    const globalFile = path.resolve(file);
+    if (!includeCustom) return [globalFile];
+    const root = path.resolve(globalFile, '../../../..');
+    const ini = path.join(root, 'Custom Scenery', 'scenery_packs.ini');
+    if (!fs.existsSync(ini) || path.basename(path.dirname(path.dirname(globalFile))) !== 'Global Airports')
+        return [globalFile];
+    const files = new Set();
+    for (const row of fs.readFileSync(ini, 'utf8').split(/\r?\n/)) {
+        const m = row.trim().match(/^SCENERY_PACK\s+(.+)$/);
+        if (!m) continue; // Includes SCENERY_PACK_DISABLED
+        const pack = m[1].replace(/^"|"$/g, '');
+        const source = pack === '*GLOBAL_AIRPORTS*' ? globalFile
+            : path.resolve(root, pack, 'Earth nav data', 'apt.dat');
+        if (fs.existsSync(source)) files.add(source);
+    }
+    files.add(globalFile);
+    return [...files];
+}
+
 // Keep global coverage (plugin may be used outside Asia)
 const BBOX = { lonMin: -180, lonMax: 180, latMin: -90, latMax: 90 };
 function inBox(lon, lat) {
@@ -55,13 +77,107 @@ if (!aptPath || !fs.existsSync(aptPath)) {
 
 const airports = [];
 const runways = [];
-const airportLayout = [];
 const airportTaxiways = [];
 const runwayLabels = [];
 const taxiwayLabels = [];
 const gateLabels = [];
 let cur = null;
 let block = null;
+const selected = new Map();
+
+// Stream dense layers one airport at a time. The global file has
+// millions of nodes and can exceed V8's single-string limit when expanded.
+function collection(file) {
+    const fd = fs.openSync(path.join(outDir, file), 'w');
+    fs.writeSync(fd, '{"type":"FeatureCollection","features":[');
+    let count = 0;
+    return {
+        add(feature) {
+            fs.writeSync(fd, (count++ ? ',\n' : '\n') + JSON.stringify(feature));
+        },
+        close() { fs.writeSync(fd, '\n]}'); fs.closeSync(fd); return count; }
+    };
+}
+const layout = collection('airport_layout.geojson');
+const markings = collection('airport_markings.geojson');
+const holds = collection('airport_holds.geojson');
+// Standard and wide single yellow lines, with or without a black border.
+const centrelineCodes = new Set([1, 10, 51, 60]);
+// Plain, bordered and wide variants of runway, ILS and taxiway holding marks.
+const holdCodes = new Set([4,5,6,7,11,12,13,14,54,55,56,57,61,62,63,64]);
+
+function finishAirport() {
+    flushBlock();
+    const a = cur;
+    cur = null;
+    if (!a || !/^[A-Z0-9]{4}$/.test(a.icao) || a.icao === 'XXXX') return;
+    const prior = selected.get(a.icao);
+    if (prior) {
+        // Custom scenery often omits metadata present in the default airport.
+        if (!prior.iata) prior.iata = a.iata;
+        if (!prior.city) prior.city = a.city;
+        return;
+    }
+    if (!a.runways.length && !(Number.isFinite(a.lat) && Number.isFinite(a.lon) && validCoord(a.lat, a.lon))) return;
+    selected.set(a.icao, a);
+    for (const [items, target] of [[a.rwys, runways], [a.taxi, airportTaxiways],
+        [a.rwyLabels, runwayLabels], [a.twLabels, taxiwayLabels], [a.gates, gateLabels]]) {
+        for (const f of items) {
+            f.properties.icao = a.icao;
+            target.push(f);
+        }
+    }
+    for (const f of a.layout) { f.properties.icao = a.icao; layout.add(f); }
+    if (a.lines.length) markings.add({
+        type: 'Feature', properties: { icao: a.icao },
+        geometry: { type: 'MultiLineString', coordinates: a.lines }
+    });
+    for (const {marking, lights, line} of a.holds) holds.add({
+        type: 'Feature', properties: { icao: a.icao, marking, lights },
+        geometry: { type: 'LineString', coordinates: line }
+    });
+    delete a.taxiNodes;
+    delete a.lines;
+    delete a.holds;
+    delete a.layout;
+    delete a.rwys;
+    delete a.taxi;
+    delete a.rwyLabels;
+    delete a.twLabels;
+    delete a.gates;
+    airports.push(a);
+}
+
+// apt.dat stores the outgoing Bezier handle. The incoming handle is reflected
+// about the node. A marking code applies from that node up to the next one.
+function addMarking(a, b) {
+    if (!b) return;
+    const {marking, lights} = a;
+    // A dashed line alone can be ordinary guidance. ZSHC K/J0 uses 52
+    // combined with hold-short lights (103 steady or 104 flashing).
+    const hold = holdCodes.has(marking) || ((marking === 2 || marking === 52) && lights);
+    if (!hold && !centrelineCodes.has(marking)) return;
+    const p = a.point, q = b.point;
+    if (p[0] === q[0] && p[1] === q[1]) return;
+    const line = [p];
+    if (!a.handle && !b.handle) line.push(q);
+    else {
+        const c = a.handle || p;
+        const d = b.handle ? [2*q[0]-b.handle[0], 2*q[1]-b.handle[1]] : q;
+        // Bound the chord error by the maximum second derivative / (8*n^2).
+        const mx = 111320 * Math.cos(p[1]*Math.PI/180);
+        const bend = (x,y,z) => Math.hypot((x[0]-2*y[0]+z[0])*mx, (x[1]-2*y[1]+z[1])*110540);
+        const n = Math.max(2, Math.min(64, Math.ceil(Math.sqrt(3*Math.max(bend(p,c,d), bend(c,d,q))))));
+        for (let i=1; i<n; i++) {
+            const t=i/n, s=1-t;
+            line.push([0,1].map(k => Math.round((s*s*s*p[k] + 3*s*s*t*c[k] +
+                3*s*t*t*d[k] + t*t*t*q[k])*1e7)/1e7));
+        }
+        line.push(q);
+    }
+    if (hold) cur.holds.push({marking, lights, line});
+    else cur.lines.push(line);
+}
 
 function validCoord(lat, lon) {
     return isFinite(lat) && isFinite(lon) &&
@@ -88,30 +204,18 @@ function flushBlock() {
         const f = ring[0], l = ring[ring.length - 1];
         if (f[0] !== l[0] || f[1] !== l[1]) ring.push(f);
         if (ring.length < 4) return;
-        airportLayout.push({
+        cur.layout.push({
             type: 'Feature',
             properties: { icao: cur.icao, kind: 'pavement' },
             geometry: { type: 'Polygon', coordinates: [ring] }
         });
-    } else {
-        airportLayout.push({
-            type: 'Feature',
-            properties: { icao: cur.icao, kind: 'line' },
-            geometry: { type: 'LineString', coordinates: b.points }
-        });
     }
 }
 
-const rl = readline.createInterface({
-    input: fs.createReadStream(aptPath),
-    crlfDelay: Infinity
-});
-
-rl.on('line', (rawLine) => {
+function parseLine(rawLine) {
     const line = rawLine.trimStart();
     if (/^(1|16|17)\s/.test(line)) {
-        flushBlock();
-        cur = null;
+        finishAirport();
         if (line.startsWith('1 ')) {
             // Airport header: 1 elevation has_atc deprecated ICAO Name...
             const m = line.match(/^1\s+(-?\d+)\s+\d+\s+\d+\s+(\S+)\s*(.*)$/);
@@ -122,8 +226,8 @@ rl.on('line', (rawLine) => {
                 const name = m[3].trim();
                 const elevation = parseInt(m[1], 10);
                 cur = { icao, name, iata: '', city: '', elevation: isFinite(elevation) ? elevation : null,
-                        lat: null, lon: null, runways: [], include: false };
-                airports.push(cur);
+                        lat: null, lon: null, runways: [], include: false, lines: [], holds: [], layout: [],
+                        rwys: [], taxi: [], rwyLabels: [], twLabels: [], gates: [] };
             }
         }
         return;
@@ -163,16 +267,16 @@ rl.on('line', (rawLine) => {
                     if (inBox(lon1, lat1) || inBox(lon2, lat2)) {
                         cur.runways.push([lon1, lat1, lon2, lat2]);
                         cur.include = true;
-                        runways.push({
+                        cur.rwys.push({
                             type: 'Feature',
                             properties: { icao: cur.icao, rwy1: r1, rwy2: r2, width },
                             geometry: { type: 'LineString', coordinates: [[lon1, lat1], [lon2, lat2]] }
                         });
-                        if (r1) runwayLabels.push({
+                        if (r1) cur.rwyLabels.push({
                             type: 'Feature', properties: { icao: cur.icao, name: r1 },
                             geometry: { type: 'Point', coordinates: roundCoord(lon1, lat1) }
                         });
-                        if (r2) runwayLabels.push({
+                        if (r2) cur.rwyLabels.push({
                             type: 'Feature', properties: { icao: cur.icao, name: r2 },
                             geometry: { type: 'Point', coordinates: roundCoord(lon2, lat2) }
                         });
@@ -188,7 +292,7 @@ rl.on('line', (rawLine) => {
             if (inBox(lon, lat)) cur.include = true;
             if (cur.include) {
                 if (!cur.taxiNodes) cur.taxiNodes = {};
-                if (t[4] !== undefined) cur.taxiNodes[t[4]] = roundCoord(lon, lat);
+                if (t[4] !== undefined) cur.taxiNodes[t[4]] = [lon, lat];
             }
         }
     } else if (cur && line.startsWith('1202 ')) {
@@ -201,7 +305,7 @@ rl.on('line', (rawLine) => {
             const a = cur.taxiNodes[fromId];
             const b = cur.taxiNodes[toId];
             if (a && b) {
-                airportTaxiways.push({
+                cur.taxi.push({
                     type: 'Feature',
                     properties: { icao: cur.icao, kind: 'taxiway', name: name },
                     geometry: { type: 'LineString', coordinates: [a, b] }
@@ -210,7 +314,7 @@ rl.on('line', (rawLine) => {
                     // Label every taxiway segment (between intersections), like X-Plane's built-in map
                     const mx = Math.round((a[0] + b[0]) / 2 * 1e5) / 1e5;
                     const my = Math.round((a[1] + b[1]) / 2 * 1e5) / 1e5;
-                    taxiwayLabels.push({
+                    cur.twLabels.push({
                         type: 'Feature',
                         properties: { icao: cur.icao, name: name },
                         geometry: { type: 'Point', coordinates: [mx, my] }
@@ -224,32 +328,54 @@ rl.on('line', (rawLine) => {
         const lon = parseFloat(t[2]);
         const name = t.slice(6).join(' ').trim();
         if (validCoord(lat, lon) && cur.include && name) {
-            gateLabels.push({
+            cur.gates.push({
                 type: 'Feature',
-                properties: { icao: cur.icao, name: name },
-                geometry: { type: 'Point', coordinates: roundCoord(lon, lat) }
+                properties: { icao: cur.icao, name: name, hdg: (Number(t[3]) % 360 + 360) % 360 },
+                geometry: { type: 'Point', coordinates: [lon, lat] }
             });
         }
     } else if (cur && /^(110|120|130)(\s|$)/.test(line)) {
         flushBlock();
-        // Keep pavement polygons (110); 120/130 are paint/light strings and boundary (too dense)
-        block = line.startsWith('110') ? { kind: 'pavement', points: [] } : null;
+        block = line.startsWith('110') ? { kind: 'pavement', points: [] }
+            : line.startsWith('120') ? { kind: 'paint' } : null;
     } else if (cur && block) {
         const t = line.trim().split(/\s+/);
         const code = t[0];
         if (code === '111' || code === '112' || code === '113' || code === '114' || code === '115' || code === '116') {
             const lat = parseFloat(t[1]);
             const lon = parseFloat(t[2]);
-            if (validCoord(lat, lon)) block.points.push(roundCoord(lon, lat));
+            if (block.kind === 'paint') {
+                if (!validCoord(lat, lon)) { block = null; return; }
+                const bezier = Number(code) % 2 === 0;
+                const handle = bezier && validCoord(+t[3], +t[4]) ? [+t[4], +t[3]] : null;
+                const attrs = t.slice(bezier ? 5 : 3).map(Number);
+                const marking = attrs.find(code => code > 0 && code < 100);
+                const lights = attrs.find(code => code === 103 || code === 104);
+                const node = { point: [lon, lat], handle, marking, lights };
+                if (block.last) addMarking(block.last, node);
+                else block.first = node;
+                block.last = node;
+                if (code === '113' || code === '114') addMarking(node, block.first);
+            } else if (validCoord(lat, lon)) block.points.push(roundCoord(lon, lat));
             if (code === '113' || code === '114' || code === '115' || code === '116') {
                 flushBlock();
             }
         }
     }
-});
+}
 
-rl.on('close', () => {
-    flushBlock();
+async function generate() {
+    for (const file of airportSources(aptPath)) {
+        const input = fs.createReadStream(file);
+        const rl = readline.createInterface({ input, crlfDelay: Infinity });
+        await new Promise((resolve, reject) => {
+            rl.on('line', parseLine);
+            rl.once('error', reject);
+            rl.once('close', resolve);
+        });
+        finishAirport();
+    }
+    const layoutCount = layout.close(), markedAirports = markings.close(), holdCount = holds.close();
     const airportFeatures = [];
     const cityFeatures = [];
     const citySeen = new Set();
@@ -310,8 +436,6 @@ rl.on('close', () => {
         JSON.stringify({ type: 'FeatureCollection', features: ownedByValidAirport(runways) }));
     fs.writeFileSync(path.join(outDir, 'places.geojson'),
         JSON.stringify({ type: 'FeatureCollection', features: cityFeatures }));
-    fs.writeFileSync(path.join(outDir, 'airport_layout.geojson'),
-        JSON.stringify({ type: 'FeatureCollection', features: ownedByValidAirport(airportLayout) }));
     fs.writeFileSync(path.join(outDir, 'airport_taxiways.geojson'),
         JSON.stringify({ type: 'FeatureCollection', features: ownedByValidAirport(airportTaxiways) }));
     fs.writeFileSync(path.join(outDir, 'runway_labels.geojson'),
@@ -335,10 +459,12 @@ rl.on('close', () => {
     console.log('airports:', airportFeatures.length,
         'runways:', runways.length,
         'cities:', cityFeatures.length,
-        'layout features:', airportLayout.length,
+        'layout features:', layoutCount, 'airports with markings:', markedAirports,
+        'holding segments:', holdCount,
         'taxiways:', airportTaxiways.length,
         'runway labels:', runwayLabels.length,
         'taxiway labels:', taxiwayLabels.length,
         'gates:', gateLabels.length,
         'iata codes:', Object.keys(iataMap).length);
-});
+}
+generate().catch(err => { console.error(err); process.exitCode = 1; });

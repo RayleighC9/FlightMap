@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; object-src 'none'; base-uri 'none'">
+<title>Takeoff Performance</title>
+<link rel="stylesheet" href="takeoff.css">
+<script defer src="takeoff.js"></script>
+</head>
+<body>
+<main>
+<form id="form" autocomplete="off">
+    <section>
+        <h2 data-zh="飞机信息">Aircraft</h2>
+        <div class="grid aircraft">
+            <label><span data-zh="机型">Aircraft type</span><select id="type" required></select></label>
+            <label><span data-zh="发动机 / 飞机配置">Engine / Airframe</span><select id="profile" required></select></label>
+            <div>
+                <label for="weight" data-zh="起飞重量" data-landing="Landing weight" data-landing-zh="着陆重量">Takeoff weight</label>
+                <div class="combined">
+                    <input id="weight" required type="number" min="1" step="any">
+                    <select id="mass" aria-label="Weight unit" data-aria-zh="重量单位"><option value="kg">kg</option><option value="lb">lb</option></select>
+                </div>
+            </div>
+        </div>
+    </section>
+    <section>
+        <header>
+            <h2 data-zh="跑道与天气">Runway &amp; weather</h2>
+            <button id="populate" type="button">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 18a4.5 4.5 0 0 1-.5-9 6.5 6.5 0 0 1 12.6 1A4 4 0 0 1 18 18M12 12v9m-3-3 3 3 3-3"/></svg>
+                <span data-zh="填入天气">Populate weather</span>
+            </button>
+        </header>
+        <div class="grid runway">
+            <label><span data-zh="机场">Airport</span><input id="airport" required maxlength="7" placeholder="ICAO" pattern="[A-Za-z0-9-]{3,7}"></label>
+            <label><span data-zh="跑道">Runway</span><select id="runway" required></select></label>
+            <div>
+                <label for="tora" data-zh="TORA 长度" data-landing="LDA" data-landing-zh="LDA 长度">TORA</label>
+                <div class="combined">
+                    <input id="tora" type="number" min="1" step="any">
+                    <select id="distance" aria-label="Length unit" data-aria-zh="长度单位"><option value="m">m</option><option value="ft">ft</option></select>
+                </div>
+            </div>
+            <label><span data-zh="道面状况">Surface</span><select id="surface"><option value="DRY" data-zh="干">Dry</option><option value="WET" data-zh="湿">Wet</option></select></label>
+        </div>
+        <div class="grid weather">
+            <div>
+                <label for="wind" data-zh="风向 / 风速 (kt)">Wind (kt)</label>
+                <div class="combined">
+                    <input id="wind" required placeholder="120/08" maxlength="9">
+                    <select id="windRef" aria-label="Wind reference" data-aria-zh="风向基准"><option value="true" data-zh="真向">True</option><option value="mag" data-zh="磁向">Mag</option></select>
+                </div>
+            </div>
+            <label><span data-zh="温度 (°C)">Temperature (°C)</span><input id="temp" required type="number" min="-70" max="65" step="any"></label>
+            <div>
+                <label for="qnh" data-zh="气压">Pressure</label>
+                <div class="combined">
+                    <input id="qnh" required step="any" type="number">
+                    <select id="pressure" aria-label="Pressure unit" data-aria-zh="气压单位"><option>hPa</option><option>inHg</option></select>
+                </div>
+            </div>
+        </div>
+    </section>
+    <section>
+        <h2 data-zh="起飞设置" data-landing="Landing settings" data-landing-zh="着陆设置">Takeoff settings</h2>
+        <div class="grid configuration">
+            <label><span data-zh="襟翼">Flaps</span><select id="flaps" required></select></label>
+            <label><span data-zh="推力">Thrust</span><select id="thrust" required></select></label>
+            <label><span data-zh="引气">Bleeds</span><select id="bleeds"><option value="AUTO" data-zh="自动">Auto</option><option value="ON" data-zh="开">On</option><option value="OFF" data-zh="关">Off</option></select></label>
+            <label><span data-zh="防冰">Anti-ice</span><select id="antiIce"><option value="AUTO" data-zh="自动">Auto</option><option value="OFF" data-zh="关">Off</option><option value="ON" data-zh="发动机">Engine</option><option value="ENG_WING" data-zh="发动机及机翼">Eng &amp; Wing</option></select></label>
+        </div>
+        <template id="landingControls">
+            <label><span data-zh="刹车设置">Brakes</span><select id="brakes">
+                <option value="AUTO" data-zh="最佳">Optimum</option>
+                <option value="AUTO LOW" data-zh="自动低">Auto low</option>
+                <option value="AUTO MED" data-zh="自动中">Auto medium</option>
+                <option value="AUTO HIGH" data-zh="自动高">Auto high</option>
+                <option value="MAX MAN" data-zh="最大手动">Max manual</option>
+            </select></label>
+            <label><span data-zh="计入反推">Reverser credit</span><select id="reverse">
+                <option value="YES" data-zh="是">Yes</option><option value="NO" data-zh="否">No</option>
+            </select></label>
+            <label><span data-zh="VREF 增量 (kt)">VREF additive (kt)</span><select id="additive"></select></label>
+        </template>
+    </section>
+    <div class="actions">
+        <label><input id="flex" type="checkbox" role="switch" checked><span data-zh="FLEX / 假设温度">FLEX / Assumed temp</span></label>
+        <label><input id="improved" type="checkbox" role="switch" checked><span data-zh="改进爬升计算">Improved climb</span></label>
+        <button id="calculate" type="submit">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 20h20M3 11l3 2 5-2-6-6 2-1 9 5 4-2q4-1 2 2L6 16l-4-4z"/></svg>
+            <span data-zh="计算起飞性能" data-landing="Calculate" data-landing-zh="计算着陆性能">Calculate</span>
+        </button>
+    </div>
+    <div id="profileError" role="alert"></div>
+    <div id="status" role="status"></div>
+</form>
+<article id="result">
+    <header>
+        <h2 data-zh="计算结果">Calculation output</h2>
+        <button type="button" id="details" aria-controls="fullReport" aria-expanded="false" hidden>
+            <span data-zh="详细信息">Show details</span>
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m3 6 5 5 5-5"/></svg>
+        </button>
+    </header>
+    <div class="report">
+        <div class="empty">
+            <svg viewBox="0 0 72 52" aria-hidden="true"><path d="M9 45 26 6h20l17 39Z M36 10v4m0 5v7m0 6v10 M23 24h4m18 0h4 M18 40l2-6m3 6 2-6m29 6-2-6m-3 6-2-6"/></svg>
+            <span data-zh="等待计算">Ready to calculate</span>
+        </div>
+        <div id="summary" aria-live="polite" hidden>
+            <dl class="metrics" id="metrics"></dl>
+            <dl class="settings" id="settings"></dl>
+            <div id="warning" role="alert"></div>
+        </div>
+        <div id="fullReport" hidden>
+            <pre id="out" tabindex="0"></pre>
+            <div class="report-actions">
+                <button type="button" id="copy" disabled>
+                    <span data-zh="复制">Copy</span>
+                </button>
+            </div>
+        </div>
+    </div>
+</article>
+</main>
+</body>
+</html>

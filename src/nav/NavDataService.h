@@ -26,6 +26,7 @@
 #include <mutex>
 #include <functional>
 #include <memory>
+#include "nav/BriefingData.h"
 
 #ifdef _MSC_VER
 #pragma warning(disable: 4819)  // suppress codepage warning for UTF-8
@@ -57,6 +58,8 @@ struct AirwayEdge {
 };
 
 /// Waypoint (for route output / API return, aligned with app.py)
+struct FixLimits { int minFt = 0, maxFt = 0, minKt = 0, maxKt = 0; };
+
 struct Waypoint {
     std::string type;     // "1"=airport, "2"=VOR, "3"=VOR/DME, "11"=FIX
     std::string name;
@@ -64,6 +67,7 @@ struct Waypoint {
     double lat = 0.0;
     double lon = 0.0;
     std::string section;  // "DEP","SID","ENR","STAR","APP","ARR"
+    FixLimits limits;
 };
 
 /// One CIFP procedure leg (SID/STAR/APPCH)
@@ -74,6 +78,7 @@ struct ProcedureLeg {
     std::string fix;         // CIFP column 4
     std::string fixRegion;   // CIFP column 5 (e.g. ZS, ZG, ZP)
     std::string fixSection;  // CIFP column 6 (P=terminal, D=navaid, E=enroute fix)
+    FixLimits limits;
     std::string pathTerm;    // CIFP column 11 (IF/TF/CF/...)
 };
 
@@ -82,10 +87,12 @@ struct ProcedureFix {
     std::string name;
     std::string region;
     std::string section;
+    FixLimits limits;
 };
 
 /// Airport CIFP parsed data
 struct CifpAirportData {
+    int transitionFt = 0, transitionLevelFt = 0;
     std::vector<std::string> runways;
     std::unordered_map<std::string, std::vector<std::string>> sids;
     std::unordered_map<std::string, std::vector<std::string>> stars;
@@ -112,6 +119,8 @@ struct RouteParams {
     std::string app;
     std::string appTrans;
     std::string routeType;  // "high" or "low"
+    std::string via;        // explicit enroute fixes and directed airways
+    std::string join;       // published route with an open origin/destination side
 };
 
 /// FMS export parameters
@@ -124,6 +133,29 @@ struct FmsExportParams {
     std::string arrRwy;
     std::string sid;
     std::string star;
+};
+
+/// Alternate route planning parameters (missed approach -> alternate airport approach)
+struct AlternateRouteParams {
+    std::string from;       // primary destination airport (missed approach origin)
+    std::string alternate;  // alternate airport
+    std::string runway;     // selected arrival runway at from (RWxx or xx)
+    std::string approach;   // optional selected approach at from
+    std::string routeType;  // "high" or "low"
+    std::vector<std::string> allowedRunways; // empty for a manually selected airport
+};
+
+struct AlternateRouteResult {
+    std::string from;
+    std::string alternate;
+    std::string missedRunway;
+    std::string missedApproach;
+    std::string alternateRunway;
+    std::string alternateApproach;
+    std::string alternateStar;
+    bool connected = false;
+    double distanceNm = 0.0;
+    std::vector<Waypoint> waypoints;
 };
 
 /**
@@ -146,6 +178,7 @@ public:
     void loadCycleInfo(const std::string& filepath);
     void loadCifpData(const std::string& cifpDir);
     bool loadSingleAirport(const std::string& icao, const std::string& cifpDir);
+    const BriefingData& briefing() const { std::lock_guard<std::recursive_mutex> lock(mutex_); return briefing_; }
     void loadAll(const std::string& customDataPath);
 
     // ========== Path Accessors ==========
@@ -166,7 +199,15 @@ public:
     const std::string& getCycle() const { return cycleInfo_; }
 
     // ========== Route Planning (aligned with app.py /api/route) ==========
-    std::vector<Waypoint> buildFullRoute(const RouteParams& params, std::string& errorOut);
+    struct SelectedProcedures { std::string sid, star; };
+    struct RouteOption {
+        SelectedProcedures procedures;
+        std::vector<Waypoint> waypoints;
+    };
+    std::vector<Waypoint> buildFullRoute(const RouteParams& params, std::string& errorOut,
+                                         SelectedProcedures* selected = nullptr,
+                                         std::vector<RouteOption>* alternatives = nullptr);
+    bool buildAlternateRoute(const AlternateRouteParams& params, AlternateRouteResult& result, std::string& errorOut);
 
     // ========== FMS Export (aligned with app.py /api/export_fms) ==========
     std::string exportFmsPlan(const FmsExportParams& params, std::string& errorOut);
@@ -209,11 +250,20 @@ private:
     std::unordered_map<std::string, std::vector<std::string>> nodesByName_;      // NAME -> graph node keys
     std::unordered_map<std::string, CifpAirportData> airportCache_;
     std::string cycleInfo_ = "2606";
+    BriefingData briefing_;
     std::string customDataPath_;
     std::string fmsOutputPath_;
 
     // ========== Internal Methods ==========
     bool parseCifpFile(const std::string& filepath, CifpAirportData& out);
+    using TerminalCosts = std::unordered_map<std::string, double>;
+    using RouteEdges = std::vector<std::tuple<std::string, std::string, std::string>>;
+    bool shortestConnection(const TerminalCosts& starts, const TerminalCosts& ends,
+                            const std::string& routeType, RouteEdges& edges,
+                            std::string& start, std::string& end, int* usedLevel = nullptr,
+                            const std::string& onlyAirway = {});
+    bool expandVia(const RouteParams& params, double lat, double lon,
+                   std::vector<Waypoint>& points, std::string& error);
     bool findRouteInternal(const std::string& startFix, const std::string& endFix,
                    std::vector<std::tuple<std::string, std::string, std::string>>& pathEdges,
                    const std::string& routeType = "");

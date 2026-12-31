@@ -1,0 +1,25 @@
+
+<svg xmlns="http://www.w3.org/2000/svg"
+     width="48" height="48" viewBox="0 0 48 48"
+     fill="none" stroke="currentColor"
+     stroke-width="2.5"
+     stroke-linecap="round"
+     stroke-linejoin="round">
+
+  <!-- 水滴 -->
+  <path d="M24 4
+           C20 12 9 23 9 31
+           A15 15 0 0 0 39 31
+           C39 23 28 12 24 4 Z"/>
+
+  <!-- 温度计 -->
+  <path d="M22 32 V20
+           A3 3 0 0 1 28 20
+           V32 A5 5 0 1 1 22 32 Z"
+        stroke="#60C9FF"/>
+
+  <path d="M25 25 V35" stroke="#60C9FF"/>
+
+  <circle cx="25" cy="36" r="2.5"
+          fill="#60C9FF" stroke="none"/>
+</svg>

@@ -253,7 +253,9 @@ std::string waypointToJsonStr(const Waypoint& wp) {
      .addStr("airway", wp.airway)
      .addNum("lat", wp.lat)
      .addNum("lon", wp.lon)
-     .addStr("section", wp.section);
+     .addStr("section", wp.section)
+     .addNum("minFt", wp.limits.minFt).addNum("maxFt", wp.limits.maxFt)
+     .addNum("minKt", wp.limits.minKt).addNum("maxKt", wp.limits.maxKt);
     return j.build();
 }
 
@@ -312,6 +314,7 @@ std::string cifpToJsonStr(const CifpAirportData& data) {
     }
     obj.add("app_transitions", appT.build());
 
+    obj.addNum("transitionFt", data.transitionFt).addNum("transitionLevelFt", data.transitionLevelFt);
     obj.addNum("lat", data.lat);
     obj.addNum("lon", data.lon);
 
@@ -411,9 +414,19 @@ std::string JsBridge::handleFindRoute(NavDataService& nav, const std::string& pa
     rp.app = p.getString("app");
     rp.appTrans = p.getString("app_trans");
     rp.routeType = p.getString("route_type");
+    rp.via = p.getString("via");
+    rp.join = p.getString("join");
+    const auto airportCode = [](const std::string& code) {
+        return code.size() == 4 && code.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789") == std::string::npos;
+    };
+    if (!airportCode(rp.dep) || !airportCode(rp.arr))
+        return R"({"success":false,"error":"Invalid airport code"})";
 
     std::string error;
-    auto waypoints = nav.buildFullRoute(rp, error);
+    NavDataService::SelectedProcedures selected;
+    std::vector<NavDataService::RouteOption> alternatives;
+    const bool compare = p.getString("alternatives") == "1";
+    auto waypoints = nav.buildFullRoute(rp, error, &selected, compare ? &alternatives : nullptr);
 
     if (waypoints.empty()) {
         JsonBuilder err;
@@ -422,14 +435,26 @@ std::string JsBridge::handleFindRoute(NavDataService& nav, const std::string& pa
         return err.build();
     }
 
-    JsonArrayBuilder wps;
-    for (const auto& wp : waypoints) {
-        wps.add(waypointToJsonStr(wp));
-    }
-
+    auto encode = [](const std::vector<Waypoint>& points) {
+        JsonArrayBuilder wps;
+        for (const auto& wp : points) wps.add(waypointToJsonStr(wp));
+        return wps.build();
+    };
     JsonBuilder result;
     result.addBool("success", true)
-          .add("waypoints", wps.build());
+          .addStr("sid", selected.sid)
+          .addStr("star", selected.star)
+          .add("waypoints", encode(waypoints));
+    if (compare) {
+        JsonArrayBuilder options;
+        for (const auto& route : alternatives) {
+            JsonBuilder item;
+            item.addStr("sid", route.procedures.sid).addStr("star", route.procedures.star)
+                .add("waypoints", encode(route.waypoints));
+            options.add(item.build());
+        }
+        result.add("alternatives", options.build());
+    }
     return result.build();
 }
 

@@ -1,0 +1,20 @@
+
+<svg xmlns="http://www.w3.org/2000/svg"
+     width="48" height="48"
+     viewBox="0 0 48 48"
+     fill="none">
+
+  <g id="wind-direction"
+     transform="rotate(0 24 24)"
+     stroke="#60C9FF"
+     stroke-linecap="round"
+     stroke-linejoin="round">
+
+    <!-- 主风向箭头 -->
+    <path d="M24 5 V40
+             M13 29 L24 40 L35 29"
+             stroke-width="3"/>
+
+
+  </g>
+</svg>

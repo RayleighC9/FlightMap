@@ -27,6 +27,7 @@
 #include <memory>
 #include <fstream>
 #include <chrono>
+#include <atomic>
 #include <mutex>
 #include <condition_variable>
 
@@ -68,10 +69,31 @@ public:
     double acLat_ = 0, acLon_ = 0, acHeading_ = 0;
     float acSpeed_ = 0, acAlt_ = 0;
     double simLocalTimeSec_ = 0;
+    std::atomic<double> simZuluTimeSec_{-1.0};
+    std::atomic<int> acOnGround_{-1};
+    int beaconOn() const { return lastBeaconOn_.load(); }
     double simFlightTimeSec_ = 0;   // sim/time/total_flight_time_sec
+
+    // Other aircraft (X-Plane TCAS target datarefs, including AI/multiplayer and TCAS-override traffic)
+    struct TrafficTarget {
+        int modeSCode = 0;
+        std::string callsign;
+        std::string icaoType;
+        double lat = 0.0;
+        double lon = 0.0;
+        double altFt = 0.0;
+        float headingDeg = 0.0f;
+        float speedKt = 0.0f;
+        double relativeFt = 0.0;
+        double distanceNm = 0.0;
+        float verticalFpm = 0.0f;
+        bool hasVerticalSpeed = false;
+    };
+    std::vector<TrafficTarget> getTrafficSnapshot();
 
     // Wind at a location (waits for the main-thread flight loop to query X-Plane weather)
     struct WindInfo {
+        std::string metar;
         double windDirDeg = 0.0;   // direction the wind comes from (true)
         double windSpeedKt = 0.0;
         double tempC = 0.0;
@@ -79,6 +101,8 @@ public:
         bool valid = false;
     };
     WindInfo getWeatherAt(double lat, double lon, const std::string& icao = "", double altitudeFt = 0.0);
+
+    std::vector<float> sceneryValues(const std::vector<std::pair<double, double>>& points, bool terrain);
 
     // Per-frame update
     void update();
@@ -93,6 +117,10 @@ public:
     int httpPort() const { return httpPort_; }
     bool saveHttpPort(int port);
     void restartHttpServer();
+
+    // RayleighBrief request interception (persisted in plugin root)
+    bool rayleighBriefInterceptEnabled() const { return rayleighBriefInterceptEnabled_; }
+    void setRayleighBriefInterceptEnabled(bool enabled);
 
     std::string historyFilePath() const { return historyDir_ + "/flyhistory.txt"; }
 
@@ -124,6 +152,7 @@ private:
     // Web root path for embedded web server
     std::string webRootPath_;
     int httpPort_ = 15000;
+    bool rayleighBriefInterceptEnabled_ = false;
 
     // Flight position history log (plugin_dir/../flyhistory/flyhistory.txt)
     std::string historyDir_;
@@ -132,14 +161,22 @@ private:
     bool hasLastHistoryPoint_ = false;
     double lastHistoryLat_ = 0.0;
     double lastHistoryLon_ = 0.0;
-    int lastBeaconOn_ = -1; // -1 = uninitialized, 0 = off, 1 = on
+    std::atomic<int> lastBeaconOn_{-1}; // -1 = uninitialized, 0 = off, 1 = on
     void writeHistoryPoint();
     void resetHistoryFile();
+
+    void readTrafficTargets();
+    std::mutex trafficMutex_;
+    std::vector<TrafficTarget> traffic_;
+    std::chrono::steady_clock::time_point lastTrafficRead_{};
 
     // Weather request hand-off between HTTP thread and main-thread flight loop
     void processWeatherRequest();
     bool startHttpServerWithFallback(int preferredPort);
     int httpActivePort_ = 15000;
+    std::vector<std::pair<double, double>> variationPoints_;
+    bool terrainRequested_ = false;
+    std::vector<float> variations_;
     std::mutex weatherMutex_;
     std::condition_variable weatherCv_;
     bool weatherPending_ = false;
@@ -149,6 +186,7 @@ private:
     double weatherReqLon_ = 0.0;
     double weatherReqAltFt_ = 0.0;
     std::string weatherReqIcao_;
+    std::string weatherResMetar_;
     double weatherResDir_ = 0.0;
     double weatherResSpdKt_ = 0.0;
     double weatherResTempC_ = 0.0;

@@ -1,0 +1,345 @@
+.plan-tools {
+    position: sticky;
+    top: 0;
+    z-index: 5;
+    display: grid;
+    grid-template-columns: repeat(4,minmax(0,1fr));
+    gap: 2px;
+    padding: 5px;
+    margin-bottom: 12px;
+    background: var(--bg-panel);
+    backdrop-filter: blur(16px);
+    border: 1px solid var(--border-weak);
+    border-radius: 10px;
+}
+.plan-tools button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    min-height: 38px;
+    padding: 5px;
+    color: var(--text-primary);
+    font-family: inherit;
+    font-weight: 600;
+    font-size: 14px;
+    background: transparent;
+    border: 0;
+    border-radius: 7px;
+    cursor: pointer;
+}
+.plan-tools svg {
+    flex: 0 0 17px;
+    height: 17px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+.plan-tools button:enabled:hover { color: var(--accent-cyan); background: var(--bg-input); }
+.plan-tools button:disabled, #planExports button:disabled { opacity: .5; cursor: default; }
+body:not(.route-locked) .plan-generated { display: none; }
+body.route-locked .plan-tools { grid-template-columns: repeat(6,minmax(0,1fr)); }
+html[lang^="zh"] :is(#takeoffButton,#landingButton) [lang="en"],
+html:not([lang^="zh"]) :is(#takeoffButton,#landingButton) [lang="zh"] { display:none; }
+@media (min-width:621px) and (max-width:1350px) {
+    body.route-locked .plan-tools button { font-size:12px; gap:4px; padding-inline:2px; }
+}
+#takeoffDialog {
+    --title-height:56px;
+    position:fixed; inset:0; margin:auto; padding:0;
+    width:min(1160px,96vw); max-width:96vw; max-height:94vh; overflow:hidden;
+    border:1px solid var(--border-glow); border-radius:12px;
+    background:#111922; color:var(--text-primary); box-shadow:0 12px 40px #0009;
+}
+body.light-theme #takeoffDialog { background:var(--bg-input); box-shadow:0 12px 40px #1e3c5a40; }
+#takeoffDialog::backdrop { background:rgba(0,0,0,.55); }
+body.light-theme #takeoffDialog::backdrop { background:rgba(20,40,60,.35); }
+#takeoffDialog header {
+    display:flex; align-items:center; gap:10px; padding:0 14px 0 20px;
+    height:var(--title-height); color:var(--accent-cyan); border-bottom:1px solid var(--border-weak);
+}
+#takeoffDialog header strong { font-size:16px; font-weight:600; }
+#takeoffDialog svg { width:20px; height:20px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; }
+#takeoffDialog small { margin-left:auto; color:var(--text-secondary); font-size:12px; }
+#takeoffDialog .settings-close { display:grid; place-items:center; width:34px; height:34px; border-radius:6px; }
+#takeoffDialog .settings-close:hover { background:var(--bg-deep); color:var(--accent-cyan); }
+#takeoffDialog iframe { display:block; width:100%; height:510px; max-height:calc(94vh - var(--title-height) - 2px); border:0; }
+@media(max-width:620px), (max-height:500px) {
+    #takeoffDialog { --title-height:46px; width:98vw; max-width:98vw; }
+    #takeoffDialog header { padding:0 6px 0 12px; gap:6px; }
+    #takeoffDialog header strong { font-size:14px; }
+    #takeoffDialog small { font-size:11px; }
+}
+#planExports { margin: 20px 0 0; scroll-margin-top: 100px; }
+#planExports table { width: 100%; min-width: 0; table-layout: fixed; border-collapse: separate; border-spacing: 0 5px; }
+#planExports :is(th, td) {
+    text-align: left;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    padding: 7px 8px;
+    font-size: 13px;
+    text-transform: none;
+    letter-spacing: normal;
+}
+#planExports td { background: var(--bg-input); border-block: 1px solid var(--border-weak); }
+#planExports td:first-child { border-left: 1px solid var(--border-weak); border-radius: 6px 0 0 6px; }
+#planExports td:last-child { border-right: 1px solid var(--border-weak); border-radius: 0 6px 6px 0; }
+#planExports :is(th, td):last-child { text-align: right; width: 82px; }
+#planExports button { float: none; }
+@media (max-width: 620px) {
+    .plan-tools, body.route-locked .plan-tools { grid-template-columns: repeat(2,minmax(0,1fr)); }
+    .plan-tools button { font-size: 13px; }
+    #planExports :is(th, td) { padding-inline: 4px; font-size: 12px; }
+}
+.flight-fields {
+    display: grid;
+    grid-template-columns: repeat(5,minmax(0,1fr));
+    gap: clamp(5px, .45vw, 10px);
+    align-items: end;
+}
+.flight-fields .sb-field input { padding: 0 5px; text-align: center; text-transform: uppercase; }
+#sbAlternate:placeholder-shown { font-size: 12px; padding-inline: 1px; }
+.flight-fields .sb-field label { text-align: center; text-transform: none; letter-spacing: 0; color: var(--text-secondary); }
+#generateRouteBtn[aria-busy="true"] { opacity: .72; cursor: progress; }
+.aircraft-fields { margin: 22px 0; border-top: 1px solid var(--border-weak); padding-top: 16px; }
+.aircraft-fields .aircraft-primary { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); }
+.aircraft-fields .sb-grid-4 { grid-template-columns: repeat(4, minmax(0,1fr)); }
+.aircraft-fields .sb-grid + .sb-grid { margin-top: 12px; }
+#sbAircraftBody { padding-top: 12px; border-top: 1px solid var(--border-weak); }
+#timeCard { margin: 0 0 20px; }
+#lockedInfoPanel .ro-section { padding: 12px 10px; overflow-x: auto; }
+#lockedInfoPanel .ro-section-title { margin-bottom: 10px; }
+#lockedInfoPanel .ro-grid {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    min-width: 456px;
+    gap: 12px 6px;
+}
+#lockedInfoPanel .ro-item { display: flex; flex-direction: column; }
+#lockedInfoPanel .ro-label { flex: 1; letter-spacing: 0; white-space: normal; }
+#lockedInfoPanel .ro-value { white-space: normal; font-variant-numeric: tabular-nums; }
+@media (max-width: 600px), (max-width: 900px) and (orientation: portrait) {
+    #lockedInfoPanel .ro-grid {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        min-width: 0;
+        row-gap: 10px;
+    }
+    #lockedInfoPanel .ro-value { overflow-wrap: anywhere; }
+}
+.load-label { display: flex; align-items: center; justify-content: space-between; gap: 4px; }
+.load-auto {
+    font-size: 10px;
+    line-height: 1.2;
+    padding: 0 5px;
+    color: var(--text-secondary);
+    background: transparent;
+    border: 1px solid var(--border-weak);
+    border-radius: 4px;
+    cursor: pointer;
+}
+.load-auto[aria-pressed="true"], .load-auto:hover { color: var(--accent-cyan); border-color: currentColor; }
+body:not(.route-locked) #timeCard {
+    padding: 16px 0 22px;
+    margin-bottom: 16px;
+    background: transparent;
+    border: 0;
+    border-block: 1px solid var(--border-weak);
+    border-radius: 0;
+    box-shadow: none;
+}
+body:not(.route-locked) #timeCard::before { display: none; }
+body:not(.route-locked) #timeCard .time-stats > span:not(:first-child),
+body:not(.route-locked) #timeProgressWrap { display: none !important; }
+#weatherInfo:not(:empty) { margin-bottom: 16px; }
+
+/* The editor may share a wide desktop viewport with the map. Size the
+   columns against the actual editor, including the in-simulator browser. */
+#routeSelection {
+    container-type: inline-size;
+    margin-top: 22px;
+    padding-top: 16px;
+    border-top: 1px solid var(--border-weak);
+    min-width: 0;
+}
+#routeSelection [hidden] { display: none; }
+.route-choice-columns { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); gap: 20px; }
+.route-choice-column { display: flex; flex-direction: column; min-width: 0; }
+.route-choice-header, .route-import-tabs, #routeFmsFiles {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    min-height: 30px;
+    margin-bottom: 10px;
+}
+.route-choice-header { justify-content: space-between; }
+.route-choice-header .section-title { margin: 0; }
+.route-choice-text {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-height: 110px;
+    padding: 12px;
+    background: var(--bg-input);
+    border: 1px solid var(--border-weak);
+    border-radius: 7px;
+    gap: 10px;
+}
+#routeSelectedText, .route-suggestion-path {
+    font: 13px/1.55 Consolas, monospace;
+    color: var(--text-primary);
+    overflow-wrap: anywhere;
+    white-space: normal;
+}
+#routeSelectedText { max-height: 280px; overflow: auto; }
+.route-choice-text .route-copy-btn { margin: auto 0 0 auto; }
+.route-choice-text .route-copy-btn:disabled { display: none; }
+.route-choice-stats { display: grid; grid-template-columns: repeat(3,1fr); gap: 6px; }
+.route-choice-stats span { margin-top: 12px; font-size: 12px; color: var(--text-secondary); }
+.route-choice-stats b { display: block; padding-top: 4px; color: var(--text-primary); font-size: 13px; }
+#routeSuggestions {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 7px;
+    max-height: 392px;
+    overflow: auto;
+    scrollbar-width: thin;
+    color: var(--text-muted);
+    font-size: 13px;
+}
+#routeSuggestions[aria-busy] { opacity: .65; pointer-events: none; }
+.route-suggestion {
+    display: block;
+    text-align: left;
+    padding: 8px 10px;
+    width: 100%;
+    min-width: 0;
+    cursor: pointer;
+    background: var(--bg-input);
+    border: 1px solid var(--border-weak);
+    border-radius: 7px;
+}
+.route-suggestion-head {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 20px;
+    margin-bottom: 4px;
+    font-size: 13px;
+    color: var(--text-primary);
+}
+.route-suggestion-head b { margin-right: auto; }
+.route-suggestion-head img { width: 20px; height: 20px; flex: none; }
+.route-suggestion-path {
+    display: block;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-size: 12px;
+    line-height: 1.35;
+}
+.route-suggestion small {
+    display: block;
+    font-size: 12px;
+    margin-top: 5px;
+    color: var(--text-secondary);
+}
+.route-suggestion:hover, .route-suggestion[aria-pressed=true], .route-import-tabs button[aria-pressed=true] {
+    border-color: var(--accent-cyan);
+    background: rgba(0, 170, 230, .09);
+}
+.route-suggestion[aria-pressed=true] .route-suggestion-head::after {
+    content: '✓';
+    color: var(--accent-cyan);
+    font-weight: bold;
+}
+#routeFmsFiles select {
+    flex: 1; min-width: 0; height: 36px; padding-inline: 8px;
+    color: var(--text-primary); background: var(--bg-input);
+    border: 1px solid var(--border-glow); border-radius: 6px;
+}
+#importArea .btn-group { justify-content: flex-end; }
+#importArea .btn-group button { height: 36px; width: auto; padding-inline: 18px; font-size: 13px; }
+#routeImportError:not(:empty) { margin-top: 10px; color: var(--accent-red, #e66455); overflow-wrap: anywhere; }
+@container (max-width: 620px) {
+    .route-choice-columns { grid-template-columns: minmax(0,1fr); gap: 16px; }
+    #routeSuggestions { max-height: 315px; }
+}
+#timeCard .time-row { gap: 8px; }
+#timeCard .time-row .form-group { min-width: 0; }
+#timeCard .time-row .btn-secondary { padding-inline: 12px; }
+#timeCard .departure-control {
+    display: flex;
+    align-items: center;
+    background: var(--bg-input);
+    border: 1px solid var(--border-glow);
+    border-radius: 8px;
+    height: 44px;
+    font-variant-numeric: tabular-nums;
+}
+.departure-control:focus-within { outline: 1px solid var(--accent-cyan); }
+.departure-control button, #departurePicker .month-nav button, #departurePicker .calendar-days button {
+    color: var(--text-primary);
+    background: transparent;
+    border: 0;
+    cursor: pointer;
+}
+#depDate { flex: 1; padding: 0 4px; height: 100%; font-size: 14px; white-space: nowrap; }
+#depCalendar { color: var(--accent-cyan); padding: 0 8px; height: 100%; }
+#timeCard #depTimeInput {
+    border: 0;
+    border-left: 1px solid var(--border-weak);
+    border-radius: 0;
+    height: 24px;
+    background: transparent;
+    box-shadow: none;
+    width: 66px;
+    padding: 0 3px;
+    text-align: center;
+    font-size: 14px;
+}
+#departurePicker {
+    position: fixed;
+    margin: 0;
+    width: min(298px, calc(100vw - 12px));
+    max-height: calc(100vh - 12px);
+    padding: 12px;
+    border: 1px solid var(--border-glow);
+    border-radius: 12px;
+    background: var(--bg-input);
+    color: var(--text-primary);
+    box-shadow: 0 14px 44px #0004;
+    font-size: 13px;
+}
+#departurePicker::backdrop { background: #0002; }
+#departurePicker .month-nav, #departurePicker .picker-actions, #departurePicker .clock-select {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+#departurePicker .month-nav button { width: 34px; font-size: 24px; border-radius: 6px; }
+#departurePicker .calendar-days {
+    display: grid;
+    grid-template-columns: repeat(7, 1fr);
+    gap: 2px;
+    text-align: center;
+    margin: 8px 0;
+}
+#departurePicker .calendar-days span { color: var(--text-secondary); font-size: 11px; padding-block: 4px; }
+#departurePicker .calendar-days button { height: 31px; border-radius: 6px; }
+#departurePicker .calendar-days .adjacent { color: var(--text-muted); }
+#departurePicker .calendar-days button[aria-current] { box-shadow: inset 0 0 0 1px var(--accent-cyan); }
+#departurePicker .calendar-days button:hover, #departurePicker .month-nav button:hover { background: var(--border-glow); }
+#departurePicker .calendar-days button[aria-pressed="true"] { background: var(--accent-blue); color: #fff; }
+#departurePicker .clock-select { justify-content: center; padding: 10px 0; border-block: 1px solid var(--border-weak); }
+#departurePicker select { padding: 5px 9px; border-radius: 5px; background: var(--bg-input); color: var(--text-primary); border: 1px solid var(--border-glow); }
+#departurePicker .picker-actions { justify-content: flex-end; padding-top: 10px; }
+#departurePicker .picker-actions button { font-size: 13px; height: 32px; padding-inline: 14px; }
+@media (max-width: 600px) {
+    .aircraft-fields .sb-grid-4 { grid-template-columns: repeat(2, minmax(0,1fr)); }
+    .flight-fields { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px 6px; }
+    #timeCard .time-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    #timeCard .time-row .form-group { grid-column: 1 / -1; }
+    #timeCard .time-row .btn-secondary { font-size: 12px; padding-inline: 2px; }
+}

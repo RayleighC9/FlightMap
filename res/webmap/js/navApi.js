@@ -136,7 +136,7 @@
         findRoute: function(params) {
             if (isCEF) {
                 return cefCall('findRoute', params).then(function(resp) {
-                    if (resp.success) return { waypoints: resp.waypoints };
+                    if (resp.success) return resp;
                     throw new Error(resp.error || 'Route generation failed');
                 });
             } else {
@@ -147,10 +147,11 @@
                           '&rwy_dep=' + encodeURIComponent(params.rwy_dep || 'default') +
                           '&rwy_arr=' + encodeURIComponent(params.rwy_arr || 'default') +
                           '&route_type=' + encodeURIComponent(params.route_type || '');
+                if (params.alternatives === '1') url += '&alternatives=1';
                 if (params.app) url += '&app=' + encodeURIComponent(params.app);
                 if (params.app_trans) url += '&app_trans=' + encodeURIComponent(params.app_trans);
                 return httpCall(url).then(function(resp) {
-                    if (resp.waypoints) return { waypoints: resp.waypoints };
+                    if (resp.waypoints) return resp;
                     throw new Error(resp.error || 'Route generation failed');
                 });
             }
