@@ -94,7 +94,7 @@
 
 ### 起飞与着陆性能计算
 
-- **起飞性能**：自动选择襟翼和推力，计算 FLEX / 假设温度、V1/VR/V2、场长限重、单发与停止距离、改进爬升等；支持 OPT737、A320 系列、FF777 本地标定与通用估算。
+- **起飞性能**：自动选择襟翼和推力，计算 FLEX / 假设温度、V1/VR/V2、场长限重、单发与停止距离、改进爬升等；支持 OPT737、A320 系列与通用估算。
 - **着陆性能**：覆盖 40 个机型，支持襟翼、刹车、反推与 VREF 增量调整，显示 LDA、加系数距离、实际距离与距离余量。
 - **OFP 集成**：生成简报时同步计算起降分析并写入 TLR 章节与对比表。
 
@@ -177,7 +177,6 @@ cmake --build build_vs --config Release
 | 实时交通机型图标 | `python tools/export_traffic_icons.py` | `res/webmap/assets/traffic_icons/` |
 | 起降性能加密数据库 | `node src/performance/pack.cjs` | `src/performance/db/aircraft.dat`、`runways.dat` |
 | 发动机/机型原始表 | `python src/performance/build_data.py` | `src/performance/data/*.js` |
-| FF777 本机标定缓存（可选） | `node src/performance/build_ff777.cjs <模拟器B777目录>` | `src/performance/data/ff777.local.js`（仅本机使用，已忽略） |
 
 说明：
 
@@ -240,4 +239,4 @@ docs/            界面截图
 - **Leaflet** / **Leaflet.VectorGrid** / **MapLibre GL JS** / **Leaflet.MapLibre** — BSD-2-Clause / ISC / BSD-3-Clause 许可
 - **Natural Earth** — 公有领域（Public Domain）
 
-> 本项目为模拟飞行辅助工具，性能与天气结果仅供模拟演示；FF777 本机标定缓存含机模数据，仅供本机使用，不随项目分发。
+> 本项目为模拟飞行辅助工具，性能与天气结果仅供模拟演示。

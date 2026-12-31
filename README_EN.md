@@ -94,7 +94,7 @@ Designed and developed by **RayleighC9**.
 
 ### Takeoff & Landing Performance
 
-- **Takeoff** — automatic flap and thrust selection, FLEX / assumed temperature, V1/VR/V2, field-length limit weight, single-engine and stop distances, improved climb; supports OPT737, A320 family, FF777 local calibration and generic estimation.
+- **Takeoff** — automatic flap and thrust selection, FLEX / assumed temperature, V1/VR/V2, field-length limit weight, single-engine and stop distances, improved climb; supports OPT737, A320 family and generic estimation.
 - **Landing** — covers 40 aircraft types with flap, brake, reverser and VREF additive adjustments; shows LDA, factored distance, actual distance and distance margin.
 - **OFP integration** — takeoff/landing analysis is computed with the briefing and written into the TLR section and comparison tables.
 
@@ -177,7 +177,6 @@ At runtime the plugin only reads bundled data. The following scripts regenerate 
 | Live traffic aircraft icons | `python tools/export_traffic_icons.py` | `res/webmap/assets/traffic_icons/` |
 | Encrypted performance databases | `node src/performance/pack.cjs` | `src/performance/db/aircraft.dat`, `runways.dat` |
 | Raw airframe/engine tables | `python src/performance/build_data.py` | `src/performance/data/*.js` |
-| FF777 local calibration cache (optional) | `node src/performance/build_ff777.cjs <sim B777 dir>` | `src/performance/data/ff777.local.js` (local use only, ignored) |
 
 Notes:
 
@@ -240,4 +239,4 @@ Third-party components & data:
 - **Leaflet** / **Leaflet.VectorGrid** / **MapLibre GL JS** / **Leaflet.MapLibre** — BSD-2-Clause / ISC / BSD-3-Clause
 - **Natural Earth** — Public Domain
 
-> This is a flight-simulation aid; performance and weather results are for simulation demonstration only. The FF777 local calibration cache contains add-on data and is local-use only, not distributed with the project.
+> This is a flight-simulation aid; performance and weather results are for simulation demonstration only.
