@@ -235,7 +235,7 @@ docs/            界面截图
 - **NCEPLIBS-g2c** — `src/nav/grib2/` 中的 GRIB2 解码代码改写自 NOAA-EMC 的开源项目 [NCEPLIBS-g2c](https://github.com/NOAA-EMC/NCEPLIBS-g2c) 的 C 语言实现，采用 LGPL-3.0 许可，原始版权声明与许可全文见 `src/nav/grib2/LICENSE.md`
 - **OpenJPEG 2.5.4** — `src/nav/openjpeg/` 中的 JPEG 2000 解码器改写自 OpenJPEG，保留其 BSD-2-Clause 许可与声明（见 `src/nav/openjpeg/LICENSE.md`、`NOTICES.txt`）
 - **AeroX 0.11** — 燃油与性能数据来源，LGPL-3.0 许可；**OPT_737** — 跑道与 737 速度表数据，MIT 许可
-- **OpenFreeMap / OpenMapTiles / OpenStreetMap** — 离线矢量瓦片底图与样式，数据归 © OpenStreetMap contributors（ODbL）
+- **[OpenFreeMap](https://openfreemap.org)** / **[OpenMapTiles](https://openmaptiles.org)** / **[OpenStreetMap](https://www.openstreetmap.org/copyright)** — 离线矢量瓦片底图与样式，数据归 © OpenStreetMap contributors（[ODbL](https://opendatacommons.org/licenses/odbl/)）
 - **Leaflet** / **Leaflet.VectorGrid** / **MapLibre GL JS** / **Leaflet.MapLibre** — BSD-2-Clause / ISC / BSD-3-Clause 许可
 - **Natural Earth** — 公有领域（Public Domain）
 

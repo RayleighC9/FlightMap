@@ -235,7 +235,7 @@ Third-party components & data:
 - **NCEPLIBS-g2c** — the GRIB2 decoding code in `src/nav/grib2/` is adapted from the C implementation of [NCEPLIBS-g2c](https://github.com/NOAA-EMC/NCEPLIBS-g2c) by NOAA-EMC, licensed under LGPL-3.0; original copyright notices and license text are in `src/nav/grib2/LICENSE.md`
 - **OpenJPEG 2.5.4** — the JPEG 2000 decoder in `src/nav/openjpeg/` is adapted from OpenJPEG under its BSD-2-Clause license and notices (see `src/nav/openjpeg/LICENSE.md`, `NOTICES.txt`)
 - **AeroX 0.11** — fuel and performance data source, LGPL-3.0; **OPT_737** — runway and 737 speed tables, MIT
-- **OpenFreeMap / OpenMapTiles / OpenStreetMap** — offline vector base tiles and styles, data © OpenStreetMap contributors (ODbL)
+- **[OpenFreeMap](https://openfreemap.org)** / **[OpenMapTiles](https://openmaptiles.org)** / **[OpenStreetMap](https://www.openstreetmap.org/copyright)** — offline vector base tiles and styles, data © OpenStreetMap contributors ([ODbL](https://opendatacommons.org/licenses/odbl/))
 - **Leaflet** / **Leaflet.VectorGrid** / **MapLibre GL JS** / **Leaflet.MapLibre** — BSD-2-Clause / ISC / BSD-3-Clause
 - **Natural Earth** — Public Domain
 
